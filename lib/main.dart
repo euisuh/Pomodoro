@@ -42,7 +42,7 @@ class MyApp extends StatelessWidget {
         ),
         primaryColor: const Color(0xFFE7626C),
         dividerColor: const Color(0xFFF4EDDB),
-        backgroundColor: const Color(0xFFFFFFFE),
+        scaffoldBackgroundColor: const Color(0xFFFFFFFE),
         disabledColor: const Color(0xFF232B55),
         cardColor: const Color(0xFFF4EDDB),
       ),
