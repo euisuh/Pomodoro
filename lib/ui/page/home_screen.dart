@@ -87,7 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       drawer: Drawer(
-        backgroundColor: Theme.of(context).backgroundColor,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         elevation: 2,
         width: min(MediaQuery.of(context).size.width * 0.75, 250),
         shape: const RoundedRectangleBorder(
@@ -200,7 +200,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       width: MediaQuery.of(context).size.width,
                       child: LinearProgressIndicator(
                         value: currSeconds / twentyFiveMin,
-                        backgroundColor: Theme.of(context).backgroundColor,
+                        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
                         color: isActive
                             ? Theme.of(context).disabledColor
                             : Theme.of(context).primaryColor,

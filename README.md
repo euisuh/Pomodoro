@@ -1,28 +1,47 @@
-# Flutter Pomodoro Timer
+# Pomodoro
 
-The Flutter Pomodoro Timer repository is a project crafted with the goal of both learning and mastering Flutter development through practical application. The Pomodoro technique, renowned for its effectiveness in time management, serves as the foundation for this project. With this repository, I've delved into the intricacies of Flutter, honing my skills in UI design, state management, and asynchronous programming.
+A small Flutter Pomodoro timer. I built it to practice Flutter UI, routing and
+asynchronous code. The visual design follows the
+[POMO UIKIT](https://www.behance.net/gallery/98918603/POMO-UIKIT) concept.
 
 ![cover](cover.jpg)
 
-## Features
+## What it does
 
-- Customizable timer settings for Pomodoro and Break intervals
-- Beautiful and minimalistic UI based on [POMO UIKIT design](https://www.behance.net/gallery/98918603/POMO-UIKIT?tracking_source=search_projects%7Cpomo+uikit)
-- Easy-to-use and intuitive interface
-- Option to choose a background color for a personalized experience
+- 25-minute countdown with a progress bar and start, pause and stop controls
+- Counts completed pomodoros in the session
+- Shows a random work-motivation quote (bundled in `assets/workHardQuote.json`)
+- Onboarding screens, opened from the drawer (`go_router`)
 
-## Getting started
+## Not implemented
 
-- Clone or download the repository
-- Open the project in your favorite IDE
-- Connect your device or run an emulator
-- Run the app by clicking on the run button or using the terminal command `flutter run`
+The drawer lists Settings and Stats, but those entries do nothing yet. The
+interval is fixed at 25 minutes; there is no break timer or custom duration.
 
-## Tech Stack
+## Run
 
-- Flutter
-- Dart
+Requires the Flutter SDK (tested with Flutter 3.44, Dart 3.12).
 
-## Contributing
+```bash
+flutter pub get
+flutter run
+```
 
-If you would like to contribute to the project, please feel free to create a pull request. Contributions are welcome and greatly appreciated.
+## Test
+
+```bash
+flutter analyze
+flutter test
+```
+
+`flutter analyze` reports two file-naming lints (`apiService.dart`,
+`ProgressFraction.dart`). The test checks that the bundled quotes load.
+
+## Stack
+
+Flutter, Dart, `go_router`, `google_fonts`, `animated_text_kit`,
+`introduction_screen`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
