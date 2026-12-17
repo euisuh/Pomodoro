@@ -1,5 +1,7 @@
 # Pomodoro
 
+> Early project (2023): a small Flutter app I built while learning Flutter UI and routing. Kept for reference; not maintained.
+
 A small Flutter Pomodoro timer. I built it to practice Flutter UI, routing and
 asynchronous code. The visual design follows the
 [POMO UIKIT](https://www.behance.net/gallery/98918603/POMO-UIKIT) concept.
