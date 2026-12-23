@@ -90,7 +90,12 @@ void main() {
     addTearDown(() {
       if (!ownerClosed) closeOwner();
     });
-    await tester.runAsync(() => acquired.future);
+    for (var i = 0; i < 300 && !acquired.isCompleted; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    expect(acquired.isCompleted, isTrue);
 
     final originalUrl = Uri.base;
     addTearDown(() =>
