@@ -27,9 +27,7 @@ class ProgressFraction extends StatelessWidget {
               color: Theme.of(context).disabledColor,
             ),
           ),
-          const SizedBox(
-            height: 5,
-          ),
+          const SizedBox(height: 5),
           Text(
             '$numer',
             style: TextStyle(

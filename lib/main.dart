@@ -37,9 +37,7 @@ class MyApp extends StatelessWidget {
     return MaterialApp.router(
       title: 'Pomodoro',
       theme: ThemeData(
-        textTheme: GoogleFonts.montserratTextTheme(
-          Theme.of(context).textTheme,
-        ),
+        textTheme: GoogleFonts.montserratTextTheme(Theme.of(context).textTheme),
         primaryColor: const Color(0xFFE7626C),
         dividerColor: const Color(0xFFF4EDDB),
         scaffoldBackgroundColor: const Color(0xFFFFFFFE),

@@ -1,49 +1,39 @@
 # Pomodoro
 
-> Early project (2023): a small Flutter app I built while learning Flutter UI and routing. Kept for reference; not maintained.
+[![CI](https://github.com/euisuh/Pomodoro/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/euisuh/Pomodoro/actions/workflows/ci.yml)
 
-A small Flutter Pomodoro timer. I built it to practice Flutter UI, routing and
-asynchronous code. The visual design follows the
-[POMO UIKIT](https://www.behance.net/gallery/98918603/POMO-UIKIT) concept.
+[Open the web demo](https://euisuh.github.io/Pomodoro/) once GitHub Pages is enabled and the first deployment succeeds.
 
-![cover](cover.jpg)
+A Flutter focus timer based on the [POMO UIKIT](https://www.behance.net/gallery/98918603/POMO-UIKIT) design.
 
-## What it does
+![Pomodoro app screenshot](cover.jpg)
 
-- 25-minute countdown with a progress bar and start, pause and stop controls
-- Counts completed pomodoros in the session
-- Shows a random work-motivation quote (bundled in `assets/workHardQuote.json`)
-- Onboarding screens, opened from the drawer (`go_router`)
+## Use the timer
 
-## Not implemented
+- Start a 25-minute focus interval. Pause preserves the time left. Stop resets the cycle and the session counters.
+- After each focus interval, start the suggested 5-minute break. Every fourth focus interval is followed by a 15-minute break. The next interval always waits for Start.
+- Open **Settings** in the drawer to save custom intervals of 1–99 minutes on the current device or browser. Saving resets the current cycle and counters.
+- The countdown catches up when the app resumes. Completion advances the display and signals through system sound or vibration where supported. Keep the app open for completion feedback, since it does not schedule OS notifications.
 
-The drawer lists Settings and Stats, but those entries do nothing yet. The
-interval is fixed at 25 minutes; there is no break timer or custom duration.
+## Run and verify
 
-## Run
-
-Requires the Flutter SDK (tested with Flutter 3.44, Dart 3.12).
+Use Flutter 3.44.7. Android builds also require a JDK (17+) and the Android SDK.
 
 ```bash
-flutter pub get
+flutter pub get --enforce-lockfile
 flutter run
-```
-
-## Test
-
-```bash
+dart format --output=none --set-exit-if-changed .
 flutter analyze
 flutter test
+flutter build web --base-href /Pomodoro/
+flutter build apk --debug
 ```
 
-`flutter analyze` reports two file-naming lints (`apiService.dart`,
-`ProgressFraction.dart`). The test checks that the bundled quotes load.
+## Deploy and release
 
-## Stack
-
-Flutter, Dart, `go_router`, `google_fonts`, `animated_text_kit`,
-`introduction_screen`.
+- In GitHub repository settings, select **Pages → Source → GitHub Actions**. Successful CI runs on `master` deploy the web build. Forks with a different repository name must also update the web base path in the workflow.
+- CI uploads a debug APK as a workflow artifact. For a signed Android release, supply `POMODORO_KEYSTORE` (absolute keystore path), `POMODORO_STORE_PASSWORD`, `POMODORO_KEY_ALIAS`, and `POMODORO_KEY_PASSWORD` through your local environment. Run `flutter build apk --release` and attach `build/app/outputs/flutter-apk/app-release.apk` to a tagged release. Release signing uses a dedicated keystore. See the [Flutter Android signing guide](https://docs.flutter.dev/deployment/android#sign-the-app).
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+[MIT](LICENSE)
