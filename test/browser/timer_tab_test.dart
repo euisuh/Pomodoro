@@ -68,6 +68,18 @@ void main() {
   testWidgets('waiting tab discards its preset and restores on takeover', (
     tester,
   ) async {
+    try {
+      await body(tester);
+    } catch (e, st) {
+      // ignore: avoid_print
+      print('DIAG $e\n$st');
+      rethrow;
+    }
+  }
+}
+
+Future<void> body(WidgetTester tester) async {
+  {
     final now = DateTime.utc(2026);
     SharedPreferences.setMockInitialValues({
       'timerMinutes': ['12', '5', '15'],
@@ -140,5 +152,5 @@ void main() {
     final preferences = (await tester.runAsync(SharedPreferences.getInstance))!;
     expect(preferences.getStringList('timerMinutes'), ['12', '5', '15']);
     await tester.pumpWidget(const SizedBox.shrink());
-  }, timeout: const Timeout(Duration(seconds: 90)));
+  }
 }
