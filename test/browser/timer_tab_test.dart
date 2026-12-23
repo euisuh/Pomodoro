@@ -71,7 +71,6 @@ void main() {
     try {
       await body(tester);
     } catch (e, st) {
-      // ignore: avoid_print
       print('DIAG $e\n$st');
       rethrow;
     }
