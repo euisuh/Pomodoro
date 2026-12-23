@@ -5,7 +5,7 @@ package for countdowns, sleep correction, and session restore.
 
 Use a path dependency on `packages/pomodoro_core` from a Dart or Flutter app.
 
-Run `dart pub get`, `dart test`, and
+Run `dart pub get --enforce-lockfile`, `dart test`, and
 `dart run example/pomodoro_core_example.dart` from this directory.
 
 ```dart
@@ -55,3 +55,22 @@ around `sleep()` to simulate browser suspension.
 
 From this directory, run `dart pub publish --dry-run` to validate the package
 before publishing a release to pub.dev.
+
+## Timer reliability benchmark
+
+Run `dart run benchmark/reliability.dart` from this directory. It reports
+remaining-time error for four deterministic scenarios and exits with an error
+if a countdown or phase differs from the expected result.
+
+- A wall-clock jump while running leaves the monotonic countdown unchanged.
+- During native deep sleep, Android’s `elapsedRealtime` and iOS’s
+  `mach_continuous_time` advance. The host supplies boot uptime so the controller
+  can account for time the local monotonic source missed.
+- A hidden tab compares wall time with monotonic elapsed time when it returns.
+- After process death, a fresh controller reconstructs the interval from the
+  saved wall-clock deadline and advances the phase if the deadline passed.
+
+The benchmark simulates the clocks and can also be compiled with
+`dart compile js benchmark/reliability.dart -o /tmp/pomodoro-reliability.js`
+and run with `node /tmp/pomodoro-reliability.js`. Physical wake-up and
+notification timing depend on the host OS.

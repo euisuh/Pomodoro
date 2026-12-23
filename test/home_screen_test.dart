@@ -61,6 +61,8 @@ void main() {
     await launch();
     await tester.tap(find.byTooltip('Start'));
     await tester.pump();
+    final sessionId = calls.single.arguments['sessionId'];
+    expect(sessionId, isA<String>());
     await tester.pumpWidget(const SizedBox.shrink());
 
     calls.clear();
@@ -69,7 +71,11 @@ void main() {
     expect(find.text('15:00'), findsOneWidget);
     expect(find.byTooltip('Pause'), findsOneWidget);
     expect(calls.single.method, 'schedule');
-    expect(calls.single.arguments, {'delayMs': 900000, 'body': 'Break'});
+    expect(calls.single.arguments, {
+      'delayMs': 900000,
+      'body': 'Break',
+      'sessionId': sessionId,
+    });
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     now = now.add(const Duration(minutes: 16));
@@ -178,7 +184,11 @@ void main() {
     await tester.tap(find.byTooltip('Start'));
     await tester.pump();
     expect(calls.single.method, 'schedule');
-    expect(calls.single.arguments, {'delayMs': 1500000, 'body': 'Break'});
+    expect(calls.single.arguments, {
+      'delayMs': 1500000,
+      'body': 'Break',
+      'sessionId': isA<String>(),
+    });
 
     await tester.tap(find.byTooltip('Pause'));
     await tester.pump();

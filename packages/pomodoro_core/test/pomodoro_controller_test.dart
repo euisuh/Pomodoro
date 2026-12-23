@@ -185,6 +185,16 @@ void main() {
     expect(timer.timeUntilEnd, const Duration(minutes: 5));
   });
 
+  test('minimum native integer deadline leaves the running session intact', () {
+    controller.start();
+    final snapshot = controller.toJson();
+    controller.restore({
+      ...snapshot,
+      'endAt': int.parse('-9223372036854775808'),
+    });
+    expect(controller.toJson(), snapshot);
+  }, testOn: 'vm');
+
   test('invalid break snapshots leave the current session intact', () {
     controller.start();
     final original = controller.toJson();

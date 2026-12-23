@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pomodoro/domain/pomodoro_controller.dart';
 import 'package:pomodoro/domain/timer_session.dart';
@@ -171,5 +172,81 @@ void main() {
     expect(signals, [('Focus', true)]);
     final prefs = await SharedPreferences.getInstance();
     expect(jsonDecode(prefs.getString('timerSession')!)['phase'], 'shortBreak');
+  });
+
+  test('Android cold expiry hands the original ID to the native fallback',
+      () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    const channel = MethodChannel('pomodoro/completion');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return call.method == 'play' ? false : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    SharedPreferences.setMockInitialValues({
+      'timerSession': jsonEncode({
+        ...jsonDecode(snapshot(initialTime)) as Map<String, dynamic>,
+        'completionId': 'expired-session',
+      }),
+    });
+    final session = TimerSession(
+      now: () => initialTime,
+      lifecycle: AppLifecycleState.resumed,
+      onChanged: () {},
+      onSaveError: () => fail('Could not persist session'),
+    );
+    addTearDown(session.dispose);
+    await session.load();
+    await session.flushed;
+    session.timer.tick();
+
+    expect(session.timer.phase, PomodoroPhase.shortBreak);
+    expect(calls.map((call) => call.method), ['cancel', 'play']);
+    expect(calls.first.arguments, true);
+    expect(calls.last.arguments, 'expired-session');
+
+    session.start();
+    await session.flushed;
+    final prefs = await SharedPreferences.getInstance();
+    final running = jsonDecode(prefs.getString('timerSession')!);
+    final scheduled = calls.last;
+    expect(scheduled.method, 'schedule');
+    expect(running['completionId'], isA<String>());
+    expect(running['completionId'], isNot('expired-session'));
+    expect(scheduled.arguments['sessionId'], running['completionId']);
+  });
+
+  test('iOS live completion calls the native sound channel', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    const channel = MethodChannel('pomodoro/completion');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return call.method == 'play' ? true : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    var now = initialTime;
+    SharedPreferences.setMockInitialValues({});
+    final session = TimerSession(
+      now: () => now,
+      lifecycle: AppLifecycleState.resumed,
+      onChanged: () {},
+      onSaveError: () => fail('Could not persist session'),
+    );
+    addTearDown(session.dispose);
+    await session.load();
+    session.start();
+    now = now.add(const Duration(minutes: 25));
+    session.timer.tick();
+    await session.flushed;
+
+    expect(calls, ['schedule', 'cancel', 'play']);
   });
 }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -14,13 +15,24 @@ class TimerSession {
     required this.onChanged,
     required this.onSaveError,
     Future<SharedPreferences> Function()? preferences,
-    void Function(Duration?, String) alert = updateCompletionAlert,
-    void Function(String, {required bool restored}) signal = signalCompletion,
+    void Function(Duration?, String)? alert,
+    void Function(String, {required bool restored})? signal,
   })  : _lifecycle = lifecycle,
         _preferencesProvider = preferences ?? SharedPreferences.getInstance,
-        _alert = alert,
-        _signal = signal,
         _usePlatformClock = now == null {
+    _alert = (delay, message, {preserveDelivered = false}) {
+      if (alert != null) {
+        alert(delay, message);
+      } else {
+        updateCompletionAlert(delay, message,
+            sessionId: _completionId, preserveDelivered: preserveDelivered);
+      }
+    };
+    _signal = signal ??
+        (message, {required restored}) => signalCompletion(message,
+            restored: restored &&
+                !(_android && _lifecycle == AppLifecycleState.resumed),
+            sessionId: _completionId);
     timer = PomodoroController(
       now: now,
       onComplete: () => _completed = true,
@@ -37,8 +49,9 @@ class TimerSession {
   final VoidCallback onChanged;
   final VoidCallback onSaveError;
   final Future<SharedPreferences> Function() _preferencesProvider;
-  final void Function(Duration?, String) _alert;
-  final void Function(String, {required bool restored}) _signal;
+  late final void Function(Duration?, String, {bool preserveDelivered}) _alert;
+  late final void Function(String, {required bool restored}) _signal;
+  String? _completionId;
   final bool _usePlatformClock;
   AppLifecycleState? _lifecycle;
   SharedPreferences? _preferences;
@@ -174,6 +187,8 @@ class TimerSession {
           [25, 5, 15];
       timer.configure(savedMinutes);
       if (snapshot != null) {
+        final completionId = snapshot['completionId'];
+        _completionId = completionId is String ? completionId : null;
         _restoring = true;
         try {
           timer.restore(snapshot);
@@ -182,6 +197,10 @@ class TimerSession {
         }
       }
       if (_ownsTimer && timer.isRunning) {
+        if (_android && _completionId == null) {
+          _completionId = _newCompletionId();
+          _persist();
+        }
         _alert(timer.timeUntilEnd, _nextPhase);
       }
       if (kIsWeb && _lifecycle == AppLifecycleState.hidden && timer.isRunning) {
@@ -248,14 +267,18 @@ class TimerSession {
     if (!_ownsTimer) return;
     if (completed) {
       final foreground = _lifecycle == AppLifecycleState.resumed;
-      if (foreground && !kIsWeb) _alert(null, '');
-      _androidCompletionPending = _android && !_restoring && !foreground;
+      if (foreground && !kIsWeb) {
+        _alert(null, '', preserveDelivered: _android);
+      }
+      _androidCompletionPending = _android && !foreground;
       _signal(
         _nextPhase,
         restored: _restoring ||
             (!kIsWeb && (!foreground || (_resuming && !_android))),
       );
     } else if (_ready) {
+      _androidCompletionPending = false;
+      _completionId = _android && timer.isRunning ? _newCompletionId() : null;
       _alert(timer.isRunning ? timer.timeUntilEnd : null, _nextPhase);
     } else {
       return;
@@ -263,10 +286,17 @@ class TimerSession {
     _persist();
   }
 
+  String _newCompletionId() =>
+      '${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 31)}';
+
   void _persist() {
     final preferences = _preferences;
     if (!_ownsTimer || (!_isolated && preferences == null)) return;
-    final snapshot = jsonEncode(timer.toJson());
+    final snapshot = jsonEncode({
+      ...timer.toJson(),
+      if (timer.isRunning && _completionId != null)
+        'completionId': _completionId,
+    });
     if (_isolated) {
       _isolatedValues[_sessionKey] = snapshot;
       return;
@@ -290,7 +320,7 @@ class TimerSession {
     if (state == AppLifecycleState.resumed) {
       if (_androidCompletionPending) {
         _androidCompletionPending = false;
-        _alert(null, '');
+        _alert(null, '', preserveDelivered: true);
         _signal(_nextPhase, restored: false);
       }
       if (kIsWeb) timer.reconcileBackground();

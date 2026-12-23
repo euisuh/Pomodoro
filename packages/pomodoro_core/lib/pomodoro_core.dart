@@ -76,7 +76,10 @@ class PomodoroController {
                 .asMap()
                 .entries
                 .every((entry) => minutes[entry.key] == entry.value)) ||
-        (endAt != null && (endAt is! int || endAt.abs() > 8640000000000000))) {
+        (endAt != null &&
+            (endAt is! int ||
+                endAt < -8640000000000000 ||
+                endAt > 8640000000000000))) {
       return;
     }
     final roundInCycle = completed % roundsPerCycle;

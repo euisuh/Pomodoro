@@ -16,7 +16,7 @@ version_code() {
 
 code=$(version_code "$1")
 published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-  --jq '.[] | select(.draft == false and any(.assets[]; .name == "pomodoro.apk")) | .tag_name')
+  --jq '.[] | select(.draft == false and any(.assets[]; .name | ascii_downcase | endswith(".apk"))) | .tag_name')
 while IFS= read -r previous; do
   [[ -n "$previous" ]] || continue
   # The legacy exception requires both its exact tag and unversioned manifest.

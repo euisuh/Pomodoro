@@ -11,7 +11,11 @@ git() {
 }
 
 gh() {
-  printf '%s\n' "$PUBLISHED_TAGS"
+  if [[ -n "${RELEASES_JSON:-}" ]]; then
+    jq -r "$5" <<< "$RELEASES_JSON"
+  else
+    printf '%s\n' "$PUBLISHED_TAGS"
+  fi
 }
 
 export -f git gh
@@ -36,5 +40,21 @@ done
 export PUBLISHED_TAGS=legacy LEGACY_VERSION=0.9.0+12
 if bash "$check" v1.0.0; then
   echo 'A legacy tag with a different manifest must fail' >&2
+  exit 1
+fi
+
+
+unset LEGACY_VERSION
+export RELEASES_JSON='[
+  {"tag_name":"legacy","draft":false,"assets":[{"name":"original.apk"}]},
+  {"tag_name":"v1.0.2","draft":true,"assets":[{"name":"draft.apk"}]},
+  {"tag_name":"web-only","draft":false,"assets":[{"name":"pomodoro-web.zip"}]}
+]'
+[[ "$(bash "$check" v1.0.0)" == 10 ]]
+export RELEASES_JSON='[
+  {"tag_name":"v1.0.1","draft":false,"assets":[{"name":"web.zip"},{"name":"renamed-android.APK"}]}
+]'
+if bash "$check" v1.0.0; then
+  echo 'A renamed APK must count toward Android version ordering' >&2
   exit 1
 fi
