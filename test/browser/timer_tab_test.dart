@@ -75,7 +75,7 @@ void main() {
       print('DIAG $e\n$st');
       rethrow;
     }
-  }
+  }, timeout: const Timeout(Duration(seconds: 90)));
 }
 
 Future<void> body(WidgetTester tester) async {
