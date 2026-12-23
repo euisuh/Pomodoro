@@ -17,8 +17,8 @@ A Flutter focus timer based on the [POMO UIKIT](https://www.behance.net/gallery/
 <summary>Platform notes</summary>
 
 - The timer restores the phase, countdown and cycle after reopening. Elapsed time drives the countdown while the process is alive. After process termination, restore uses a saved wall-clock deadline.
-- Android and iOS can schedule completion alerts if notifications are allowed. Pause and Stop cancel alerts. Android uses exact alarms when permitted and may deliver fallback alerts late. Reopen after a force-stop or reboot to re-arm the timer.
-- On the web, one tab owns controls and alerts through Web Locks. Other tabs follow saved state and can take over when the owner closes. The browser updates the tab title and can show a notification on HTTPS or localhost. Hidden-tab throttling may delay completion checks by about a minute. A suspended tab checks its clock when visible again, and a forward wall-clock change while hidden can advance the countdown.
+- Android and iOS can schedule completion alerts if notifications are allowed. Pause and Stop cancel alerts. Android uses an in-app sound while the activity is resumed and a notification in the background. Android uses exact alarms when permitted and may deliver fallback alerts late. Reopen after a force-stop or reboot to re-arm the timer.
+- On the web, one tab owns controls and alerts through Web Locks. Other tabs follow saved state and can take over when the owner closes. When Web Locks are unavailable, each tab runs independently in memory until the page reloads. The browser updates the tab title and can show a notification on HTTPS or localhost. Hidden-tab throttling may delay completion checks by about a minute. A suspended tab checks its clock when visible again, and a forward wall-clock change while hidden can advance the countdown.
 - The timer, quotes and bundled Montserrat font work offline after the app loads.
 
 </details>
@@ -40,6 +40,7 @@ dart format --output=none --set-exit-if-changed .
 flutter analyze
 flutter test
 flutter test --platform chrome test/browser
+(cd packages/pomodoro_core && dart pub get && dart test)
 flutter build web --base-href /Pomodoro/ --no-web-resources-cdn
 flutter build apk --debug
 flutter build ios --no-codesign --debug
@@ -47,14 +48,14 @@ flutter build ios --no-codesign --debug
 
 ## Deploy and release
 
-- In repository settings, select **Pages → Source → GitHub Actions** and set the repository homepage to the Pages URL. Successful CI runs on `master` deploy the web build. Forks with a different repository name must also update the web base path and social preview URL.
+- In repository settings, select **Pages → Source → GitHub Actions** then set the Actions repository variable `PAGES_ENABLED` to `true` and the repository homepage to the Pages URL. Successful CI runs on `master` deploy the web build. Forks with a different repository name must also update the web base path and social preview URL.
 - CI uploads debug APKs for testing. A release build produces an unsigned APK. Use the same dedicated signing key across public Android releases so users can install upgrades in place.
-- Protect `v*` tags with a repository ruleset that restricts creation, updates and deletion. Tag a commit on `master` with `vMAJOR.MINOR.PATCH` and dispatch **Release** from `master` with that tag. The first release uses `v1.0.0`.
+- Protect `v*` tags with a repository ruleset that restricts creation, updates and deletion. Tag a commit on `master` with `vMAJOR.MINOR.PATCH` and dispatch **Release** from `master` with that tag. The tag must match `version: MAJOR.MINOR.PATCH+CODE` in the tagged pubspec. Increase `CODE` above every published Android release. The first release uses `v1.0.0`.
 - Restrict the `release-signing` environment to `master` and configure required reviewers. Set the environment secrets `POMODORO_KEYSTORE_BASE64`, `POMODORO_STORE_PASSWORD`, `POMODORO_KEY_ALIAS` and `POMODORO_KEY_PASSWORD`. Set the environment variable `POMODORO_CERT_SHA256` to the expected signing certificate's 64 hexadecimal digits without separators. The workflow builds unsigned, signs and verifies in a separate job, then publishes the verified APK and the web zip. [Android APK signing guide](https://developer.android.com/tools/apksigner)
 
 ## Reuse the timer controller
 
-The app uses [Pomodoro Core](packages/pomodoro_core), a local Flutter package
+The app uses [Pomodoro Core](packages/pomodoro_core), a standalone Dart package
 with injectable clocks, sleep correction and session snapshots.
 
 ## License

@@ -12,7 +12,55 @@ import 'package:pomodoro/ui/page/home_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web/web.dart' as web;
 
+@JS('Object.defineProperty')
+external void _defineProperty(
+  JSObject object,
+  JSString property,
+  JSObject descriptor,
+);
+
+@JS('Reflect.deleteProperty')
+external JSBoolean _deleteProperty(JSObject object, JSString property);
+
 void main() {
+  for (final rejected in [false, true]) {
+    testWidgets(
+      'isolates the timer when locks are ${rejected ? 'rejected' : 'missing'}',
+      (tester) async {
+        final navigator = web.window.navigator;
+        final locks = rejected
+            ? {
+                'request': ((JSString _, JSObject __, JSFunction ___) =>
+                    Future<JSAny?>.error('Web Locks unavailable').toJS).toJS,
+              }.jsify()
+            : null;
+        _defineProperty(
+          navigator,
+          'locks'.toJS,
+          {'configurable': true, 'value': locks}.jsify()! as JSObject,
+        );
+        addTearDown(() => _deleteProperty(navigator, 'locks'.toJS));
+
+        SharedPreferences.setMockInitialValues({
+          'timerMinutes': ['12', '5', '15'],
+        });
+        await tester.pumpWidget(
+          MaterialApp(home: HomeScreen(now: () => tester.binding.clock.now())),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('25:00'), findsOneWidget);
+        await tester.tap(find.byTooltip('Start'));
+        await tester.pump();
+        expect(find.byTooltip('Pause'), findsOneWidget);
+        await tester.tap(find.byTooltip('Stop'));
+        await tester.pump();
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getStringList('timerMinutes'), ['12', '5', '15']);
+        expect(prefs.get('timerSession'), isNull);
+      },
+    );
+  }
+
   test('second tab observes changes and waits for the owner to flush',
       () async {
     const storageKey = 'flutter.timerSession';

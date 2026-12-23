@@ -18,9 +18,20 @@ import io.flutter.plugin.common.MethodChannel
 
 private const val CHANNEL = "pomodoro_completion"
 private const val ALERT_ID = 1
+private var activityResumed = false
 
 class MainActivity : FlutterActivity() {
     private var requestedNotifications = false
+
+    override fun onResume() {
+        super.onResume()
+        activityResumed = true
+    }
+
+    override fun onPause() {
+        activityResumed = false
+        super.onPause()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -71,6 +82,7 @@ class MainActivity : FlutterActivity() {
 
 class CompletionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (activityResumed) return
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED

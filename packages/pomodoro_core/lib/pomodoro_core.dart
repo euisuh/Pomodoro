@@ -1,10 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
-
 enum PomodoroPhase { focus, shortBreak, longBreak }
 
-class PomodoroController extends ChangeNotifier {
+class PomodoroController {
   PomodoroController({
     DateTime Function()? now,
     Duration Function()? elapsed,
@@ -24,8 +22,9 @@ class PomodoroController extends ChangeNotifier {
   Duration? _platformClockOffset;
   Duration _sleepCorrection = Duration.zero;
   Duration? _backgroundClockOffset;
-  final VoidCallback? onComplete;
-  final VoidCallback? onSessionChanged;
+  final void Function()? onComplete;
+  final void Function()? onSessionChanged;
+  final _listeners = <void Function()>{};
   Timer? _timer;
   Duration? _deadline;
   Duration _remaining = const Duration(minutes: 25);
@@ -53,7 +52,7 @@ class PomodoroController extends ChangeNotifier {
         'remainingUs': _remaining.inMicroseconds,
         'endAt':
             isRunning ? _now().add(timeUntilEnd).millisecondsSinceEpoch : null,
-        'minutes': _minutes,
+        'minutes': List.of(_minutes),
       };
 
   void restore(Map<String, dynamic> session) {
@@ -67,7 +66,12 @@ class PomodoroController extends ChangeNotifier {
         completed < 0 ||
         remaining is! int ||
         remaining <= 0 ||
-        !listEquals(minutes is List ? minutes : null, _minutes) ||
+        (minutes is! List<Object?> ||
+            minutes.length != _minutes.length ||
+            !_minutes
+                .asMap()
+                .entries
+                .every((entry) => minutes[entry.key] == entry.value)) ||
         (endAt != null && (endAt is! int || endAt.abs() > 8640000000000000))) {
       return;
     }
@@ -84,11 +88,16 @@ class PomodoroController extends ChangeNotifier {
       _run(savedRemaining > _remaining ? _remaining : savedRemaining);
       tick();
     } else {
-      notifyListeners();
+      _notifyListeners();
     }
   }
 
   void configure(List<int> minutes) {
+    if (minutes.length != PomodoroPhase.values.length ||
+        minutes.any((value) => value < 1 || value > 99)) {
+      throw ArgumentError.value(
+          minutes, 'minutes', 'Expected three intervals of 1–99 minutes');
+    }
     _minutes = List.of(minutes);
     stop();
   }
@@ -150,7 +159,7 @@ class PomodoroController extends ChangeNotifier {
       return;
     }
     _remaining = remaining;
-    notifyListeners();
+    _notifyListeners();
   }
 
   void pause() {
@@ -170,7 +179,7 @@ class PomodoroController extends ChangeNotifier {
 
   void _sessionChanged() {
     onSessionChanged?.call();
-    notifyListeners();
+    _notifyListeners();
   }
 
   void _cancel() {
@@ -180,9 +189,18 @@ class PomodoroController extends ChangeNotifier {
     _deadline = null;
   }
 
-  @override
+  void addListener(void Function() listener) => _listeners.add(listener);
+
+  void removeListener(void Function() listener) => _listeners.remove(listener);
+
+  void _notifyListeners() {
+    for (final listener in _listeners.toList()) {
+      if (_listeners.contains(listener)) listener();
+    }
+  }
+
   void dispose() {
     _cancel();
-    super.dispose();
+    _listeners.clear();
   }
 }

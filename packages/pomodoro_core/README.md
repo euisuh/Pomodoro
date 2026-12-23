@@ -1,9 +1,12 @@
 # Pomodoro Core
 
-Flutter controller for focus and break intervals. The Pomodoro app uses this
+Pure Dart controller for focus and break intervals. The Pomodoro app uses this
 package for countdowns, sleep correction, and session restore.
 
-Use the local package through a path dependency on `packages/pomodoro_core`.
+Use a path dependency on `packages/pomodoro_core` from a Dart or Flutter app.
+
+Run `dart pub get`, `dart test`, and
+`dart run example/pomodoro_core_example.dart` from this directory.
 
 ```dart
 import 'package:pomodoro_core/pomodoro_core.dart';
@@ -11,7 +14,7 @@ import 'package:pomodoro_core/pomodoro_core.dart';
 final timer = PomodoroController();
 timer.configure([25, 5, 15]);
 timer.start();
-// Rebuild from timer notifications and call timer.dispose() when done.
+// Use addListener to observe countdown updates. Call dispose when done.
 ```
 
 Persist `toJson()` on session changes. On startup, configure the same durations

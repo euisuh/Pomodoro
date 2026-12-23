@@ -20,9 +20,13 @@ jobs:
           flutter-version: '3.44.7'
           cache: true
       - run: flutter pub get --enforce-lockfile
+      - run: dart pub get
+        working-directory: packages/pomodoro_core
       - run: dart format --output=none --set-exit-if-changed .
       - run: flutter analyze
       - run: flutter test
+      - run: dart test
+        working-directory: packages/pomodoro_core
       - run: flutter test --platform chrome test/browser
       - run: flutter build apk --debug
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -32,7 +36,7 @@ jobs:
           if-no-files-found: error
       - run: flutter build web --base-href /Pomodoro/ --no-web-resources-cdn
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        if: vars.PAGES_ENABLED == 'true' && github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
         with:
           path: build/web
 
@@ -48,7 +52,7 @@ jobs:
       - run: flutter build ios --no-codesign --debug
 
   deploy-pages:
-    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    if: vars.PAGES_ENABLED == 'true' && github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
     needs: check
     runs-on: ubuntu-latest
     permissions:

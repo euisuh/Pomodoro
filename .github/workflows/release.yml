@@ -8,27 +8,55 @@ on:
         type: string
 permissions:
   contents: read
+concurrency: android-release
 jobs:
   verify:
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     outputs:
       commit: ${{ steps.tag.outputs.commit }}
+      version_code: ${{ steps.tag.outputs.version_code }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify version tag and master ancestry
+      - name: Verify tag, master ancestry and Android version code
         id: tag
         env:
           RELEASE_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           commit=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
           git merge-base --is-ancestor "$commit" HEAD
+          version_code() {
+            local tag="$1" version
+            version=$(git show "refs/tags/$tag:pubspec.yaml" | sed -n 's/^version: //p')
+            if [[ "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\+([1-9][0-9]{0,9})$ &&
+                  "v${BASH_REMATCH[1]}" == "$tag" ]] &&
+                (( BASH_REMATCH[2] <= 2100000000 )); then
+              echo "${BASH_REMATCH[2]}"
+            else
+              echo "$tag must match pubspec.yaml version MAJOR.MINOR.PATCH+CODE" >&2
+              return 1
+            fi
+          }
+
+          code=$(version_code "$RELEASE_TAG")
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and any(.assets[]; .name == "pomodoro.apk")) | .tag_name')
+          while IFS= read -r previous; do
+            [[ -n "$previous" ]] || continue
+            previous_code=$(version_code "$previous")
+            if (( code <= previous_code )); then
+              echo "Android version code $code must exceed $previous_code from $previous" >&2
+              exit 1
+            fi
+          done <<< "$published"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "version_code=$code" >> "$GITHUB_OUTPUT"
 
   build:
     needs: verify
@@ -62,7 +90,7 @@ jobs:
           if-no-files-found: error
 
   sign:
-    needs: build
+    needs: [verify, build]
     runs-on: ubuntu-latest
     environment: release-signing
     steps:
@@ -70,6 +98,14 @@ jobs:
         with:
           name: unsigned-apk
       - run: sdkmanager 'build-tools;35.0.0'
+      - name: Check unsigned APK version code
+        env:
+          VERSION_CODE: ${{ needs.verify.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app-release.apk)
+          actual=$(sed -n "s/^package: .* versionCode='\([^']*\)'.*/\1/p" <<< "$badging")
+          [[ "$actual" == "$VERSION_CODE" ]]
       - name: Sign and verify release APK
         env:
           POMODORO_KEYSTORE_BASE64: ${{ secrets.POMODORO_KEYSTORE_BASE64 }}

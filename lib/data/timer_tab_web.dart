@@ -12,6 +12,7 @@ void Function() observeTimerTab({
   required void Function() onAcquired,
   required Future<void> Function() flush,
   void Function()? onWaiting,
+  void Function()? onIsolated,
 }) {
   final released = Completer<void>();
   final abort = web.AbortController();
@@ -24,41 +25,45 @@ void Function() observeTimerTab({
   }).toJS;
   web.window.addEventListener('storage', storageListener);
 
-  final locks = _locks;
-  if (locks != null) {
-    Future<JSAny?> hold() async {
-      if (!released.isCompleted) onAcquired();
-      await released.future;
-      await flush();
-      return null;
-    }
+  Future<void> acquire() async {
+    try {
+      final locks = _locks;
+      if (locks != null) {
+        Future<JSAny?> hold() async {
+          if (!released.isCompleted) onAcquired();
+          await released.future;
+          await flush();
+          return null;
+        }
 
-    // The Web Locks API rejects `signal` together with `ifAvailable`.
-    web.LockOptions options(bool ifAvailable) => ifAvailable
-        ? web.LockOptions(ifAvailable: true)
-        : web.LockOptions(signal: abort.signal);
+        // The Web Locks API rejects `signal` together with `ifAvailable`.
+        web.LockOptions options(bool ifAvailable) => ifAvailable
+            ? web.LockOptions(ifAvailable: true)
+            : web.LockOptions(signal: abort.signal);
 
-    JSPromise<JSAny?> request({required bool ifAvailable}) => locks.request(
-          'pomodoro-session',
-          options(ifAvailable),
-          ((web.Lock? lock) {
-            if (lock != null) return hold().toJS;
-            if (released.isCompleted) return Future<JSAny?>.value().toJS;
-            onWaiting?.call();
-            return request(ifAvailable: false);
-          }).toJS,
-        );
+        JSPromise<JSAny?> request({required bool ifAvailable}) => locks.request(
+              'pomodoro-session',
+              options(ifAvailable),
+              ((web.Lock? lock) {
+                if (lock != null) return hold().toJS;
+                if (released.isCompleted) return Future<JSAny?>.value().toJS;
+                onWaiting?.call();
+                return request(ifAvailable: false);
+              }).toJS,
+            );
 
-    unawaited(request(ifAvailable: onWaiting != null).toDart.then<void>((_) {},
-        onError: (Object error) {
-      if (!released.isCompleted) {
-        onWaiting?.call();
-        debugPrint('Timer tab lock failed: $error');
+        await request(ifAvailable: onWaiting != null).toDart;
+        return;
       }
-    }));
-  } else {
-    onWaiting?.call();
+    } catch (error) {
+      if (released.isCompleted) return;
+      debugPrint('Timer tab lock failed: $error');
+    }
+    web.window.removeEventListener('storage', storageListener);
+    (onIsolated ?? onAcquired)();
   }
+
+  unawaited(acquire());
 
   return () {
     web.window.removeEventListener('storage', storageListener);

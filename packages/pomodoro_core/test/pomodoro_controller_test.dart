@@ -1,5 +1,5 @@
-import 'package:flutter_test/flutter_test.dart';
-import 'package:pomodoro/domain/pomodoro_controller.dart';
+import 'package:test/test.dart';
+import 'package:pomodoro_core/pomodoro_core.dart';
 
 void main() {
   late DateTime now;
@@ -22,6 +22,24 @@ void main() {
     now = now.add(controller.duration);
     controller.tick();
   }
+
+  test('invalid intervals leave the running timer and snapshot intact', () {
+    controller.start();
+    final original = controller.toJson();
+    for (final invalid in <List<int>>[
+      [],
+      [0, 5, 15],
+      [25, -1, 15],
+      [25, 5, 100]
+    ]) {
+      expect(() => controller.configure(invalid), throwsArgumentError);
+      expect(controller.toJson(), original);
+    }
+
+    (original['minutes'] as List<int>)[0] = 1;
+    expect(controller.minutes, [25, 5, 15]);
+    expect(controller.isRunning, isTrue);
+  });
 
   test('stop before start leaves the initial focus interval ready', () {
     controller.stop();

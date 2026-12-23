@@ -1,0 +1,72 @@
+import 'dart:convert';
+
+import 'package:flutter/scheduler.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pomodoro/domain/pomodoro_controller.dart';
+import 'package:pomodoro/domain/timer_session.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  final initialTime = DateTime.utc(2026);
+  const minutes = [12, 5, 15];
+
+  String snapshot(DateTime end) => jsonEncode({
+        'phase': 'focus',
+        'completed': 0,
+        'remainingUs': const Duration(minutes: 8).inMicroseconds,
+        'endAt': end.millisecondsSinceEpoch,
+        'minutes': minutes,
+      });
+
+  test('corrupt settings do not prevent restoring a custom session', () async {
+    SharedPreferences.setMockInitialValues({
+      'timerMinutes': 123,
+      'timerSession': snapshot(initialTime.add(const Duration(minutes: 8))),
+    });
+    final session = TimerSession(
+      now: () => initialTime,
+      lifecycle: AppLifecycleState.resumed,
+      onChanged: () {},
+      onSaveError: () => fail('Could not persist session'),
+    );
+    addTearDown(session.dispose);
+    await session.load();
+    expect(session.canControl, isTrue);
+    expect(session.timer.minutes, minutes);
+    expect(session.timer.remaining, const Duration(minutes: 8));
+    expect(session.timer.isRunning, isTrue);
+  });
+
+  test('restored, resumed and live completions signal once each', () async {
+    var now = initialTime;
+    SharedPreferences.setMockInitialValues({'timerSession': snapshot(now)});
+    final signals = <(String, bool)>[];
+    final session = TimerSession(
+      now: () => now,
+      lifecycle: AppLifecycleState.resumed,
+      onChanged: () {},
+      onSaveError: () => fail('Could not persist session'),
+      alert: (_, __) {},
+      signal: (phase, {required restored}) => signals.add((phase, restored)),
+    );
+    addTearDown(session.dispose);
+    await session.load();
+    expect(session.timer.phase, PomodoroPhase.shortBreak);
+    expect(signals, [('Focus', true)]);
+
+    session.timer.start();
+    session.onLifecycle(AppLifecycleState.hidden);
+    now = now.add(const Duration(minutes: 5));
+    session.onLifecycle(AppLifecycleState.resumed);
+    expect(signals, [('Focus', true), ('Break', true)]);
+
+    session.timer.start();
+    now = now.add(const Duration(minutes: 12));
+    session.timer.tick();
+    session.timer.tick();
+    expect(signals, [('Focus', true), ('Break', true), ('Focus', false)]);
+    await session.flushed;
+    final prefs = await SharedPreferences.getInstance();
+    expect(jsonDecode(prefs.getString('timerSession')!)['phase'], 'shortBreak');
+  });
+}
