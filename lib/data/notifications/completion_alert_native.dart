@@ -1,0 +1,40 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+const _channel = MethodChannel('pomodoro/completion');
+
+bool get _supported =>
+    defaultTargetPlatform == TargetPlatform.android ||
+    defaultTargetPlatform == TargetPlatform.iOS;
+
+Future<Duration?> completionClock() async {
+  if (!_supported) return null;
+  try {
+    final milliseconds = await _channel.invokeMethod<int>('clock');
+    return milliseconds == null ? null : Duration(milliseconds: milliseconds);
+  } on MissingPluginException {
+    return null;
+  } on PlatformException {
+    return null;
+  }
+}
+
+Future<void> updateCompletionAlert(Duration? delay, String message) async {
+  if (!_supported) return;
+  try {
+    await _channel.invokeMethod<void>(
+      delay == null ? 'cancel' : 'schedule',
+      delay == null ? null : {'delayMs': delay.inMilliseconds, 'body': message},
+    );
+  } on PlatformException catch (error) {
+    debugPrint('Could not schedule completion alert: $error');
+  } on MissingPluginException {
+    // Preview and widget-test environments have no native runner.
+  }
+}
+
+void signalCompletion(String message, {required bool restored}) {
+  if (restored) return;
+  SystemSound.play(SystemSoundType.alert);
+  HapticFeedback.vibrate();
+}

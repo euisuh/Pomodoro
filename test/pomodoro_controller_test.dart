@@ -63,6 +63,7 @@ void main() {
   test('custom durations alternate and round resets after the long break', () {
     controller.configure([2, 1, 3]);
     for (var round = 1; round <= 3; round++) {
+      expect(controller.round, round);
       expect(controller.remaining, const Duration(minutes: 2));
       finishInterval();
       expect(controller.round, round);
@@ -75,8 +76,56 @@ void main() {
     expect(controller.phase, PomodoroPhase.longBreak);
     expect(controller.remaining, const Duration(minutes: 3));
     finishInterval();
-    expect(controller.round, 0);
+    expect(controller.round, 1);
     expect(controller.completed, 4);
     expect(controller.phase, PomodoroPhase.focus);
+  });
+
+  test('restore advances an expired running interval exactly once', () {
+    controller.start();
+    final snapshot = controller.toJson();
+    now = now.add(const Duration(minutes: 26));
+    final restored = PomodoroController(now: () => now);
+    addTearDown(restored.dispose);
+
+    restored.restore(snapshot);
+    restored.tick();
+    expect(restored.phase, PomodoroPhase.shortBreak);
+    expect(restored.completed, 1);
+    expect(restored.isRunning, isFalse);
+  });
+
+  test('restores paused time including fractional seconds', () {
+    controller.start();
+    now = now.add(const Duration(milliseconds: 1500));
+    controller.pause();
+    final snapshot = controller.toJson();
+    final restored = PomodoroController(now: () => now);
+    addTearDown(restored.dispose);
+    now = now.add(const Duration(days: 1));
+
+    restored.restore(snapshot);
+    expect(restored.remaining, const Duration(milliseconds: 1498500));
+    expect(restored.isRunning, isFalse);
+  });
+
+  test('wall clock jumps do not affect a live interval', () {
+    var elapsed = Duration.zero;
+    final monotonic =
+        PomodoroController(now: () => now, elapsed: () => elapsed);
+    addTearDown(monotonic.dispose);
+    monotonic.start();
+
+    now = now.add(const Duration(hours: 8));
+    elapsed = const Duration(minutes: 3);
+    monotonic.tick();
+    expect(monotonic.remaining, const Duration(minutes: 22));
+
+    now = now.subtract(const Duration(days: 1));
+    elapsed = const Duration(minutes: 25);
+    monotonic.pause();
+    expect(monotonic.phase, PomodoroPhase.shortBreak);
+    expect(monotonic.completed, 1);
+    expect(monotonic.isRunning, isFalse);
   });
 }

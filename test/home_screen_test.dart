@@ -28,7 +28,7 @@ void main() {
     await tester.tap(find.byTooltip('Start'));
     await tester.pump();
     expect(find.byIcon(Icons.pause_circle_outlined), findsOneWidget);
-    expect(find.text('START'), findsOneWidget);
+    expect(find.text('FOCUS'), findsOneWidget);
 
     await tester.pump(const Duration(minutes: 25));
     expect(find.text('05:00'), findsOneWidget);
@@ -40,6 +40,76 @@ void main() {
     await tester.pump(const Duration(minutes: 5));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('restores running and completed sessions across launches', (
+    tester,
+  ) async {
+    var now = DateTime.utc(2026);
+    Future<void> launch() async {
+      await tester.pumpWidget(MaterialApp(home: HomeScreen(now: () => now)));
+      await tester.pumpAndSettle();
+    }
+
+    await launch();
+    await tester.tap(find.byTooltip('Start'));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    now = now.add(const Duration(minutes: 10));
+    await launch();
+    expect(find.text('15:00'), findsOneWidget);
+    expect(find.byTooltip('Pause'), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    now = now.add(const Duration(minutes: 16));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(find.text('05:00'), findsOneWidget);
+    expect(find.byTooltip('Start'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await launch();
+    expect(find.text('05:00'), findsOneWidget);
+  });
+
+  testWidgets('start schedules a mobile alert and pause and stop cancel it', (
+    tester,
+  ) async {
+    const channel = MethodChannel('pomodoro/completion');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'clock') return 0;
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(home: HomeScreen(now: () => DateTime.utc(2026))),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Start'));
+    await tester.pump();
+    expect(calls.single.method, 'schedule');
+    expect(calls.single.arguments, {'delayMs': 1500000, 'body': 'Break'});
+
+    await tester.tap(find.byTooltip('Pause'));
+    await tester.pump();
+    expect(calls.last.method, 'cancel');
+    await tester.tap(find.byTooltip('Start'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Stop'));
+    await tester.pump();
+    expect(calls.map((call) => call.method), [
+      'schedule',
+      'cancel',
+      'schedule',
+      'cancel',
+    ]);
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 
   testWidgets('settings validate and save durations across launches', (
     tester,

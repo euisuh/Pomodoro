@@ -5,25 +5,87 @@ import 'package:flutter/foundation.dart';
 enum PomodoroPhase { focus, shortBreak, longBreak }
 
 class PomodoroController extends ChangeNotifier {
-  PomodoroController({DateTime Function()? now, this.onComplete})
-      : _now = now ?? DateTime.now;
+  PomodoroController({
+    DateTime Function()? now,
+    Duration Function()? elapsed,
+    this.onComplete,
+    this.onSessionChanged,
+  })  : _now = now ?? DateTime.now,
+        _testElapsed = elapsed ??
+            (now == null
+                ? null
+                : () => Duration(microseconds: now().microsecondsSinceEpoch));
+
+  static const roundsPerCycle = 4;
 
   final DateTime Function() _now;
+  final Duration Function()? _testElapsed;
+  final _stopwatch = Stopwatch()..start();
+  Duration? _platformClockOffset;
+  Duration _sleepCorrection = Duration.zero;
   final VoidCallback? onComplete;
+  final VoidCallback? onSessionChanged;
   Timer? _timer;
-  DateTime? _endAt;
+  Duration? _deadline;
   Duration _remaining = const Duration(minutes: 25);
   List<int> _minutes = [25, 5, 15];
   PomodoroPhase _phase = PomodoroPhase.focus;
   int _completed = 0;
 
   Duration get remaining => _remaining;
+  Duration get timeUntilEnd =>
+      _deadline == null ? _remaining : _deadline! - _elapsed();
   Duration get duration => Duration(minutes: _minutes[_phase.index]);
   List<int> get minutes => List.unmodifiable(_minutes);
   PomodoroPhase get phase => _phase;
   int get completed => _completed;
-  int get round => phase == PomodoroPhase.longBreak ? 4 : completed % 4;
-  bool get isRunning => _endAt != null;
+  int get round => switch (phase) {
+        PomodoroPhase.focus => completed % roundsPerCycle + 1,
+        PomodoroPhase.shortBreak => completed % roundsPerCycle,
+        PomodoroPhase.longBreak => roundsPerCycle,
+      };
+  bool get isRunning => _deadline != null;
+
+  Map<String, Object?> toJson() => {
+        'phase': _phase.name,
+        'completed': _completed,
+        'remainingUs': _remaining.inMicroseconds,
+        'endAt':
+            isRunning ? _now().add(timeUntilEnd).millisecondsSinceEpoch : null,
+        'minutes': _minutes,
+      };
+
+  void restore(Map<String, dynamic> session) {
+    final phase = PomodoroPhase.values.asNameMap()[session['phase']];
+    final completed = session['completed'];
+    final remaining = session['remainingUs'];
+    final endAt = session['endAt'];
+    final minutes = session['minutes'];
+    if (phase == null ||
+        completed is! int ||
+        completed < 0 ||
+        remaining is! int ||
+        remaining <= 0 ||
+        !listEquals(minutes is List ? minutes : null, _minutes) ||
+        (endAt != null && (endAt is! int || endAt.abs() > 8640000000000000))) {
+      return;
+    }
+    final fullInterval = Duration(minutes: _minutes[phase.index]);
+    if (remaining > fullInterval.inMicroseconds) return;
+
+    _cancel();
+    _phase = phase;
+    _completed = completed;
+    _remaining = Duration(microseconds: remaining);
+    if (endAt is int) {
+      final savedRemaining =
+          DateTime.fromMillisecondsSinceEpoch(endAt).difference(_now());
+      _run(savedRemaining > _remaining ? _remaining : savedRemaining);
+      tick();
+    } else {
+      notifyListeners();
+    }
+  }
 
   void configure(List<int> minutes) {
     _minutes = List.of(minutes);
@@ -32,20 +94,35 @@ class PomodoroController extends ChangeNotifier {
 
   void start() {
     if (isRunning) return;
-    _endAt = _now().add(_remaining);
+    _run(_remaining);
+    _sessionChanged();
+  }
+
+  // The native boot clock includes time spent in deep sleep.
+  void syncPlatformClock(Duration uptime) {
+    if (_testElapsed != null) return;
+    final offset = uptime - _stopwatch.elapsed;
+    _platformClockOffset ??= offset;
+    final correction = offset - _platformClockOffset!;
+    if (correction > _sleepCorrection) _sleepCorrection = correction;
+  }
+
+  Duration _elapsed() =>
+      _testElapsed?.call() ?? _stopwatch.elapsed + _sleepCorrection;
+
+  void _run(Duration remaining) {
+    _deadline = _elapsed() + remaining;
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => tick());
-    notifyListeners();
   }
 
   void tick() {
-    final endAt = _endAt;
-    if (endAt == null) return;
-    final remaining = endAt.difference(_now());
+    if (!isRunning) return;
+    final remaining = timeUntilEnd;
     if (remaining <= Duration.zero) {
       _cancel();
       if (_phase == PomodoroPhase.focus) {
         _completed++;
-        _phase = _completed % 4 == 0
+        _phase = _completed % roundsPerCycle == 0
             ? PomodoroPhase.longBreak
             : PomodoroPhase.shortBreak;
       } else {
@@ -53,9 +130,10 @@ class PomodoroController extends ChangeNotifier {
       }
       _remaining = duration;
       onComplete?.call();
-    } else {
-      _remaining = remaining > duration ? duration : remaining;
+      _sessionChanged();
+      return;
     }
+    _remaining = remaining;
     notifyListeners();
   }
 
@@ -63,7 +141,7 @@ class PomodoroController extends ChangeNotifier {
     tick();
     if (!isRunning) return;
     _cancel();
-    notifyListeners();
+    _sessionChanged();
   }
 
   void stop() {
@@ -71,13 +149,18 @@ class PomodoroController extends ChangeNotifier {
     _completed = 0;
     _phase = PomodoroPhase.focus;
     _remaining = duration;
+    _sessionChanged();
+  }
+
+  void _sessionChanged() {
+    onSessionChanged?.call();
     notifyListeners();
   }
 
   void _cancel() {
     _timer?.cancel();
     _timer = null;
-    _endAt = null;
+    _deadline = null;
   }
 
   @override

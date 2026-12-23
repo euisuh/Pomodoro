@@ -1,6 +1,6 @@
 {
-    "name": "pomodoro",
-    "short_name": "pomodoro",
+    "name": "Pomodoro",
+    "short_name": "Pomodoro",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#F4EDDB",

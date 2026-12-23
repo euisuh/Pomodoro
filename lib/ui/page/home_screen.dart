@@ -1,9 +1,10 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:animated_text_kit/animated_text_kit.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pomodoro/data/notifications/completion_alert.dart';
 import 'package:pomodoro/data/provider/api_service.dart';
 import 'package:pomodoro/domain/pomodoro_controller.dart';
 import 'package:pomodoro/ui/widgets/progress_fraction.dart';
@@ -19,12 +20,23 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  static const _sessionKey = 'timerSession';
   static const _settingsKey = 'timerMinutes';
   static const _phaseLabels = ['Focus', 'Short break', 'Long break'];
 
   late final PomodoroController _timer;
   Widget? _quoteAnimation;
   bool _settingsReady = false;
+  bool _savingSettings = false;
+  bool _completedTransition = false;
+  SharedPreferences? _preferences;
+  Future<void> _sessionWrite = Future.value();
+
+  bool get _controlsEnabled => _settingsReady && !_savingSettings;
+  String get _completionMessage =>
+      _timer.phase == PomodoroPhase.focus ? 'Focus' : 'Break';
+  String get _nextMessage =>
+      _timer.phase == PomodoroPhase.focus ? 'Break' : 'Focus';
 
   Future<void> _loadQuotes() async {
     try {
@@ -53,15 +65,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _loadSettings() async {
     try {
       final preferences = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      _preferences = preferences;
       final minutes = preferences
           .getStringList(_settingsKey)
           ?.map((value) => int.tryParse(value) ?? 0)
           .toList();
-      if (mounted &&
-          minutes != null &&
+      if (minutes != null &&
           minutes.length == 3 &&
           minutes.every((value) => value >= 1 && value <= 99)) {
         _timer.configure(minutes);
+      }
+      final session = preferences.getString(_sessionKey);
+      if (session != null) {
+        _timer.restore(jsonDecode(session) as Map<String, dynamic>);
       }
     } catch (error) {
       debugPrint('Could not load timer settings: $error');
@@ -72,12 +89,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _editSettings() async {
     Navigator.of(context).pop();
-    final minutes = _timer.minutes.toList();
-    final saved = await showDialog<bool>(
+    final minutes = await showDialog<List<int>>(
       context: context,
-      builder: (context) => _TimerSettings(minutes: minutes),
+      builder: (context) => _TimerSettings(minutes: _timer.minutes),
     );
-    if (!mounted || saved != true) return;
+    if (!mounted || minutes == null) return;
+    setState(() => _savingSettings = true);
 
     try {
       final preferences = await SharedPreferences.getInstance();
@@ -93,6 +110,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           const SnackBar(content: Text('Could not save timer settings.')),
         );
       }
+    } finally {
+      if (mounted) setState(() => _savingSettings = false);
     }
   }
 
@@ -101,21 +120,71 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.initState();
     _timer = PomodoroController(
       now: widget.now,
-      onComplete: () {
-        SystemSound.play(SystemSoundType.alert);
-        HapticFeedback.vibrate();
-      },
+      onComplete: () => _completedTransition = true,
+      onSessionChanged: _sessionChanged,
     )..addListener(_refresh);
     WidgetsBinding.instance.addObserver(this);
     _loadQuotes();
     _loadSettings();
+    _syncClock();
+  }
+
+  void _sessionChanged() {
+    if (_completedTransition) {
+      _completedTransition = false;
+      signalCompletion(_completionMessage, restored: !_settingsReady);
+    } else if (!_settingsReady) {
+      return;
+    } else {
+      updateCompletionAlert(
+        _timer.isRunning ? _timer.timeUntilEnd : null,
+        _nextMessage,
+      );
+    }
+    _persistSession();
+  }
+
+  void _persistSession() {
+    final preferences = _preferences;
+    if (preferences == null) return;
+    final snapshot = jsonEncode(_timer.toJson());
+    _sessionWrite = _sessionWrite.then((_) async {
+      try {
+        if (!await preferences.setString(_sessionKey, snapshot)) {
+          throw StateError('Timer session write failed');
+        }
+      } catch (error) {
+        debugPrint('Could not save timer session: $error');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not save timer session.')),
+          );
+        }
+      }
+    });
   }
 
   void _refresh() => setState(() {});
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _timer.tick();
+    if (!_settingsReady) return;
+    if (state == AppLifecycleState.resumed) {
+      _timer.tick();
+      _syncClock();
+    }
+    if (state == AppLifecycleState.hidden && _timer.isRunning) {
+      _timer.tick();
+      if (_timer.isRunning) _persistSession();
+    }
+  }
+
+  Future<void> _syncClock() async {
+    if (widget.now != null) return;
+    final uptime = await completionClock();
+    if (!mounted || uptime == null) return;
+    _timer.syncPlatformClock(uptime);
+    _timer.tick();
   }
 
   @override
@@ -137,7 +206,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final status = !isActive && _timer.remaining < _timer.duration
         ? 'PAUSED'
         : _timer.phase == PomodoroPhase.focus
-            ? 'START'
+            ? (isActive ? 'FOCUS' : 'START')
             : phaseLabel;
     return Scaffold(
       drawer: Drawer(
@@ -160,18 +229,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   fontWeight: FontWeight.w800,
                 ),
               ),
-              onTap: _settingsReady ? _editSettings : null,
-            ),
-            const SizedBox(height: 10),
-            ListTile(
-              title: Text(
-                'STATS',
-                style: TextStyle(
-                  color: Theme.of(context).disabledColor,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              onTap: () {},
+              onTap: _controlsEnabled ? _editSettings : null,
             ),
             const SizedBox(height: 10),
             ListTile(
@@ -183,25 +241,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ),
               onTap: () {
-                context.go('/onboarding');
+                final router = GoRouter.of(context);
+                Navigator.of(context).pop();
+                router.go('/onboarding');
               },
-            ),
-            const SizedBox(height: 10),
-            ListTile(
-              title: Text(
-                'CONTACT US',
-                style: TextStyle(
-                  color: Theme.of(context).disabledColor,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              onTap: () {},
             ),
           ],
         ),
       ),
       appBar: AppBar(
         centerTitle: true,
+        foregroundColor: isActive
+            ? Theme.of(context).disabledColor
+            : Theme.of(context).cardColor,
         backgroundColor: const Color(0x00ffffff),
         elevation: 0,
         title: Text(
@@ -218,12 +270,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             flex: 1,
             child: Container(
               alignment: Alignment.bottomCenter,
-              child: Text(
-                '$minutesText:$secondsText',
-                style: TextStyle(
-                  color: Theme.of(context).cardColor,
-                  fontSize: 75,
-                  fontWeight: FontWeight.w800,
+              child: Semantics(
+                label:
+                    '${seconds ~/ 60} minutes ${seconds % 60} seconds remaining',
+                excludeSemantics: true,
+                child: Text(
+                  '$minutesText:$secondsText',
+                  style: TextStyle(
+                    color: Theme.of(context).cardColor,
+                    fontSize: 75,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ),
@@ -241,6 +298,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
                       width: MediaQuery.of(context).size.width,
                       child: LinearProgressIndicator(
+                        semanticsLabel: '$phaseLabel time remaining',
                         value: _timer.remaining.inMilliseconds /
                             _timer.duration.inMilliseconds,
                         backgroundColor: Theme.of(
@@ -278,7 +336,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         iconSize: 120,
                         color: Theme.of(context).cardColor,
                         tooltip: isActive ? 'Pause' : 'Start',
-                        onPressed: !_settingsReady
+                        onPressed: !_controlsEnabled
                             ? null
                             : isActive
                                 ? _timer.pause
@@ -293,7 +351,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         iconSize: 120,
                         color: Theme.of(context).cardColor,
                         tooltip: 'Stop',
-                        onPressed: _timer.stop,
+                        onPressed: _controlsEnabled ? _timer.stop : null,
                         icon: const Icon(Icons.stop_circle_outlined),
                       ),
                     ],
@@ -323,19 +381,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ProgressFraction(
                             title: 'ROUND',
                             numer: _timer.round,
-                            denom: 4,
-                          ),
-                          VerticalDivider(
-                            width: 10,
-                            thickness: 2,
-                            indent: 15,
-                            endIndent: 15,
-                            color: Theme.of(context).disabledColor,
-                          ),
-                          ProgressFraction(
-                            title: 'GOAL',
-                            numer: _timer.completed,
-                            denom: 15,
+                            denom: PomodoroController.roundsPerCycle,
                           ),
                         ],
                       ),
@@ -351,10 +397,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 }
 
-class _TimerSettings extends StatelessWidget {
-  _TimerSettings({required this.minutes});
+class _TimerSettings extends StatefulWidget {
+  const _TimerSettings({required this.minutes});
 
   final List<int> minutes;
+
+  @override
+  State<_TimerSettings> createState() => _TimerSettingsState();
+}
+
+class _TimerSettingsState extends State<_TimerSettings> {
+  late final minutes = List.of(widget.minutes);
   final _form = GlobalKey<FormState>();
 
   @override
@@ -397,7 +450,7 @@ class _TimerSettings extends StatelessWidget {
           onPressed: () {
             if (!_form.currentState!.validate()) return;
             _form.currentState!.save();
-            Navigator.pop(context, true);
+            Navigator.pop(context, minutes);
           },
           child: const Text('Save'),
         ),
