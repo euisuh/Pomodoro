@@ -6,6 +6,11 @@ allprojects {
 }
 
 rootProject.buildDir = '../build'
+project(':shared_preferences_android') {
+    pluginManager.withPlugin('com.android.library') {
+        android.sourceSets.test.resources.srcDir(rootProject.file('test-config/shared_preferences_android'))
+    }
+}
 subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
 }
