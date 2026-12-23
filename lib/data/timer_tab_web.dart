@@ -33,9 +33,14 @@ void Function() observeTimerTab({
       return null;
     }
 
+    // The Web Locks API rejects `signal` together with `ifAvailable`.
+    web.LockOptions options(bool ifAvailable) => ifAvailable
+        ? web.LockOptions(ifAvailable: true)
+        : web.LockOptions(signal: abort.signal);
+
     JSPromise<JSAny?> request({required bool ifAvailable}) => locks.request(
           'pomodoro-session',
-          web.LockOptions(signal: abort.signal, ifAvailable: ifAvailable),
+          options(ifAvailable),
           ((web.Lock? lock) {
             if (lock != null) return hold().toJS;
             if (released.isCompleted) return Future<JSAny?>.value().toJS;
