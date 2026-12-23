@@ -47,6 +47,8 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(home: HomeScreen(now: () => tester.binding.clock.now())),
         );
+        // Let the rejected Web Locks promise settle outside the fake clock.
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
         await tester.pumpAndSettle();
         expect(find.text('25:00'), findsOneWidget);
         await tester.tap(find.byTooltip('Start'));
