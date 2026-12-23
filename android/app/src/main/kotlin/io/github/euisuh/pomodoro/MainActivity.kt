@@ -23,6 +23,7 @@ import io.flutter.plugin.common.MethodChannel
 private const val CHANNEL = "pomodoro_completion"
 private const val ALERT_ID = 1
 private var activityResumed = false
+private var completionPosted = false
 
 class MainActivity : FlutterActivity() {
     private var requestedNotifications = false
@@ -45,14 +46,17 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "clock" -> result.success(SystemClock.elapsedRealtime())
                     "play" -> {
+                        if (completionPosted) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
                         try {
                             val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
                             try {
-                                tone.startTone(ToneGenerator.TONE_PROP_BEEP, 250)
+                                result.success(tone.startTone(ToneGenerator.TONE_PROP_BEEP, 250))
                             } finally {
                                 Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 250L)
                             }
-                            result.success(null)
                         } catch (error: RuntimeException) {
                             result.error("play-failed", error.message, null)
                         }
@@ -63,6 +67,7 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "schedule" -> {
+                        completionPosted = false
                         val delay = call.argument<Number>("delayMs")!!.toLong().coerceAtLeast(0)
                         val trigger = SystemClock.elapsedRealtime() + delay
                         val intent = completionIntent(call.argument<String>("body"))
@@ -106,10 +111,14 @@ class CompletionReceiver : BroadcastReceiver() {
         ) return
 
         val manager = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled()) return
         val notification = if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Timer completion", NotificationManager.IMPORTANCE_HIGH)
             )
+            if (manager.getNotificationChannel(CHANNEL).importance ==
+                NotificationManager.IMPORTANCE_NONE
+            ) return
             Notification.Builder(context, CHANNEL)
         } else {
             @Suppress("DEPRECATION")
@@ -128,5 +137,6 @@ class CompletionReceiver : BroadcastReceiver() {
                 .setAutoCancel(true)
                 .build()
         )
+        completionPosted = true
     }
 }

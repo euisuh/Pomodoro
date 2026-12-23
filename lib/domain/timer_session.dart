@@ -48,10 +48,15 @@ class TimerSession {
   bool _ownsTimer = !kIsWeb;
   bool _isolated = false;
   bool _ready = false;
+  bool _restoring = false;
+  bool _androidCompletionPending = false;
   bool _completed = false;
   bool _presetConsumed = false;
   int _load = 0;
   Future<void> Function()? _retryStorage;
+
+  bool get _android =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   bool get canControl => _ready && _ownsTimer;
   bool get waiting => _ready && !_ownsTimer;
@@ -129,9 +134,14 @@ class TimerSession {
       if (kIsWeb) await preferences?.reload();
       if (!current()) return;
       _preferences = preferences;
-      final rawMinutes = _isolated
-          ? _isolatedValues[_settingsKey]
-          : preferences?.get(_settingsKey);
+      List<int>? settingsMinutes;
+      try {
+        settingsMinutes = _parseMinutes(_isolated
+            ? _isolatedValues[_settingsKey]
+            : preferences?.get(_settingsKey));
+      } on TypeError {
+        // Web preferences lazily cast JSON arrays to List<String>.
+      }
       final rawSession = _isolated
           ? _isolatedValues[_sessionKey]
           : preferences?.get(_sessionKey);
@@ -155,14 +165,28 @@ class TimerSession {
       }
       if (!current()) return;
       final sessionMinutes = snapshot?['minutes'];
-      final savedMinutes = _parseMinutes(rawMinutes) ??
+      final savedMinutes = settingsMinutes ??
           (sessionMinutes is List &&
+                  sessionMinutes.length == presetKeys.length &&
                   sessionMinutes.every((value) => value is int)
               ? _parseMinutes(sessionMinutes.map((value) => '$value').toList())
               : null) ??
           [25, 5, 15];
       timer.configure(savedMinutes);
-      if (snapshot != null) timer.restore(snapshot);
+      if (snapshot != null) {
+        _restoring = true;
+        try {
+          timer.restore(snapshot);
+        } finally {
+          _restoring = false;
+        }
+      }
+      if (_ownsTimer && timer.isRunning) {
+        _alert(timer.timeUntilEnd, _nextPhase);
+      }
+      if (kIsWeb && _lifecycle == AppLifecycleState.hidden && timer.isRunning) {
+        timer.markBackground();
+      }
 
       if (preset != null && !listEquals(preset, savedMinutes)) {
         if (hasSession && !(await confirmPreset?.call() ?? false)) return;
@@ -189,17 +213,15 @@ class TimerSession {
     } finally {
       if (current()) {
         _ready = !storageUnavailable;
-        if (_ready && _ownsTimer && timer.isRunning) {
-          _alert(timer.timeUntilEnd, _nextPhase);
-        }
-        if (kIsWeb &&
-            _lifecycle == AppLifecycleState.hidden &&
-            timer.isRunning) {
-          timer.markBackground();
-        }
         onChanged();
       }
     }
+  }
+
+  void start() {
+    if (!canControl || timer.isRunning) return;
+    requestCompletionPermission();
+    timer.start();
   }
 
   Future<void> applyPreset(List<int> minutes) async {
@@ -226,10 +248,12 @@ class TimerSession {
     if (!_ownsTimer) return;
     if (completed) {
       final foreground = _lifecycle == AppLifecycleState.resumed;
-      if (_ready && foreground && !kIsWeb) _alert(null, '');
+      if (foreground && !kIsWeb) _alert(null, '');
+      _androidCompletionPending = _android && !_restoring && !foreground;
       _signal(
         _nextPhase,
-        restored: !_ready || (!kIsWeb && (!foreground || _resuming)),
+        restored: _restoring ||
+            (!kIsWeb && (!foreground || (_resuming && !_android))),
       );
     } else if (_ready) {
       _alert(timer.isRunning ? timer.timeUntilEnd : null, _nextPhase);
@@ -263,8 +287,12 @@ class TimerSession {
 
   void onLifecycle(AppLifecycleState state) {
     _lifecycle = state;
-    if (!_ready) return;
     if (state == AppLifecycleState.resumed) {
+      if (_androidCompletionPending) {
+        _androidCompletionPending = false;
+        _alert(null, '');
+        _signal(_nextPhase, restored: false);
+      }
       if (kIsWeb) timer.reconcileBackground();
       _tick(resuming: true);
       _syncClock(resuming: true);

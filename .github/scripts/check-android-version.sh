@@ -19,9 +19,15 @@ published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
   --jq '.[] | select(.draft == false and any(.assets[]; .name == "pomodoro.apk")) | .tag_name')
 while IFS= read -r previous; do
   [[ -n "$previous" ]] || continue
-  if ! previous_code=$(version_code "$previous"); then
-    echo "::warning::Skipping published release with an invalid version code: $previous" >&2
+  # The legacy exception requires both its exact tag and unversioned manifest.
+  if [[ "$previous" == legacy ]] &&
+    legacy_version=$(git show refs/tags/legacy:pubspec.yaml 2>/dev/null | sed -n 's/^version: //p') &&
+    [[ "$legacy_version" == 0.9.0 ]]; then
     continue
+  fi
+  if ! previous_code=$(version_code "$previous"); then
+    echo "::error::Cannot verify version code for published release: $previous" >&2
+    exit 1
   fi
   if (( code <= previous_code )); then
     echo "Android version code $code must exceed $previous_code from $previous" >&2

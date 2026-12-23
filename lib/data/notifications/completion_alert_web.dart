@@ -10,7 +10,10 @@ Future<Duration?> completionClock() async => null;
 
 Future<void> updateCompletionAlert(Duration? delay, String message) async {
   web.document.title = 'Pomodoro';
-  if (delay == null || _notification == null) return;
+}
+
+Future<void> requestCompletionPermission() async {
+  if (_notification == null) return;
   try {
     if (web.Notification.permission == 'default') {
       await web.Notification.requestPermission().toDart;

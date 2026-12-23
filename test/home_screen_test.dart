@@ -280,4 +280,34 @@ void main() {
     expect(calls, ['schedule', 'cancel', 'play']);
     expect(find.text('05:00'), findsOneWidget);
   }, variant: const TargetPlatformVariant({TargetPlatform.android}));
+
+  for (final when in ['in the background', 'on resume']) {
+    testWidgets('Android requests one fallback when expiry is detected $when', (
+      tester,
+    ) async {
+      const channel = MethodChannel('pomodoro/completion');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      var now = DateTime.utc(2026);
+      await tester.pumpWidget(MaterialApp(home: HomeScreen(now: () => now)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Start'));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      now = now.add(const Duration(minutes: 25));
+      if (when == 'in the background') {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(calls, ['schedule']);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(seconds: 2));
+      expect(calls, ['schedule', 'cancel', 'play']);
+      expect(find.text('05:00'), findsOneWidget);
+    }, variant: const TargetPlatformVariant({TargetPlatform.android}));
+  }
 }

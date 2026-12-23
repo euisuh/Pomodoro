@@ -312,7 +312,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             ? null
                             : isActive
                                 ? _timer.pause
-                                : _timer.start,
+                                : _session.start,
                         icon: Icon(
                           isActive
                               ? Icons.pause_circle_outlined
@@ -370,7 +370,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.space): () {
           if (!_controlsEnabled) return;
-          isActive ? _timer.pause() : _timer.start();
+          isActive ? _timer.pause() : _session.start();
         },
         const SingleActivator(LogicalKeyboardKey.escape): () {
           if (_controlsEnabled) _timer.stop();

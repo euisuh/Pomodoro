@@ -31,5 +31,27 @@ Use `markBackground()` when hiding a browser tab and
 while hidden count as missed time because the browser cannot distinguish them
 from time spent asleep.
 
+For tests, import `package:pomodoro_core/testing.dart`:
+
+```dart
+final clock = FakePomodoroClock();
+final timer = PomodoroController(
+  now: clock.now,
+  elapsed: clock.elapsed,
+  automaticTicks: false,
+);
+timer.syncPlatformClock(clock.uptime);
+timer.start();
+clock.sleep(const Duration(minutes: 25));
+timer.syncPlatformClock(clock.uptime);
+timer.tick();
+assert(timer.phase == PomodoroPhase.shortBreak);
+timer.dispose();
+```
+
+Use `advance()` for normal elapsed time and `jumpWallClock()` for an independent
+wall-clock adjustment. Call `markBackground()` and `reconcileBackground()`
+around `sleep()` to simulate browser suspension.
+
 From this directory, run `dart pub publish --dry-run` to validate the package
 before publishing a release to pub.dev.

@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pomodoro/domain/pomodoro_controller.dart';
@@ -67,6 +69,8 @@ void main() {
   });
 
   test('restored, resumed and live completions signal once each', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     var now = initialTime;
     SharedPreferences.setMockInitialValues({'timerSession': snapshot(now)});
     final signals = <(String, bool)>[];
@@ -95,6 +99,76 @@ void main() {
     session.timer.tick();
     expect(signals, [('Focus', true), ('Break', true), ('Focus', false)]);
     await session.flushed;
+    final prefs = await SharedPreferences.getInstance();
+    expect(jsonDecode(prefs.getString('timerSession')!)['phase'], 'shortBreak');
+  });
+
+  test('live completion alerts while preset confirmation is pending', () async {
+    var now = initialTime;
+    SharedPreferences.setMockInitialValues({
+      'timerSession': snapshot(now.add(const Duration(minutes: 8))),
+    });
+    final confirmation = Completer<bool>();
+    final prompting = Completer<void>();
+    final signals = <(String, bool)>[];
+    final alerts = <Duration?>[];
+    final session = TimerSession(
+      now: () => now,
+      lifecycle: AppLifecycleState.resumed,
+      onChanged: () {},
+      onSaveError: () => fail('Could not persist session'),
+      alert: (delay, _) => alerts.add(delay),
+      signal: (phase, {required restored}) => signals.add((phase, restored)),
+    );
+    addTearDown(session.dispose);
+    final load = session.load(
+      preset: [50, 10, 20],
+      confirmPreset: () {
+        prompting.complete();
+        return confirmation.future;
+      },
+    );
+    await prompting.future;
+    expect(session.canControl, isFalse);
+    now = now.add(const Duration(minutes: 8));
+    session.timer.tick();
+    session.timer.tick();
+    expect(signals, [('Focus', false)]);
+    expect(alerts, [const Duration(minutes: 8), null]);
+    confirmation.complete(false);
+    await load;
+    await session.flushed;
+  });
+
+  test('retry restores an expired snapshot exactly once', () async {
+    var now = initialTime;
+    SharedPreferences.setMockInitialValues({
+      'timerSession': snapshot(now.add(const Duration(minutes: 8))),
+    });
+    var attempts = 0;
+    final signals = <(String, bool)>[];
+    final session = TimerSession(
+      now: () => now,
+      lifecycle: AppLifecycleState.resumed,
+      onChanged: () {},
+      onSaveError: () => fail('Could not persist session'),
+      preferences: () async {
+        if (attempts++ == 0) throw StateError('Storage unavailable');
+        return SharedPreferences.getInstance();
+      },
+      alert: (_, __) {},
+      signal: (phase, {required restored}) => signals.add((phase, restored)),
+    );
+    addTearDown(session.dispose);
+    await session.load();
+    expect(session.storageUnavailable, isTrue);
+    now = now.add(const Duration(minutes: 8));
+    await session.retryStorage();
+    session.timer.tick();
+    await session.flushed;
+    expect(session.canControl, isTrue);
+    expect(session.timer.phase, PomodoroPhase.shortBreak);
+    expect(signals, [('Focus', true)]);
     final prefs = await SharedPreferences.getInstance();
     expect(jsonDecode(prefs.getString('timerSession')!)['phase'], 'shortBreak');
   });
