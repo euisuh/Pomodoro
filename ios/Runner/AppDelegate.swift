@@ -1,3 +1,4 @@
+import AudioToolbox
 import Flutter
 import UIKit
 import UserNotifications
@@ -46,6 +47,9 @@ import UserNotifications
           }
         }
         result(nil)
+      case "play":
+        AudioServicesPlayAlertSound(1005)
+        result(true)
       case "cancel":
         scheduleVersion += 1
         center.removePendingNotificationRequests(withIdentifiers: ["pomodoro"])

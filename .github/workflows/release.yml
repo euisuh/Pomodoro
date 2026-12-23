@@ -8,27 +8,32 @@ on:
         type: string
 permissions:
   contents: read
+concurrency: android-release
 jobs:
   verify:
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     outputs:
       commit: ${{ steps.tag.outputs.commit }}
+      version_code: ${{ steps.tag.outputs.version_code }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify version tag and master ancestry
+      - name: Verify tag, master ancestry and Android version code
         id: tag
         env:
           RELEASE_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           commit=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
           git merge-base --is-ancestor "$commit" HEAD
+          code=$(bash .github/scripts/check-android-version.sh "$RELEASE_TAG")
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "version_code=$code" >> "$GITHUB_OUTPUT"
 
   build:
     needs: verify
@@ -47,6 +52,7 @@ jobs:
           flutter-version: '3.44.7'
           cache: true
       - run: flutter pub get --enforce-lockfile
+      - run: flutter test
       - run: flutter build apk --release
       - run: flutter build web --no-web-resources-cdn
       - run: cd build/web && zip -qr ../pomodoro-web.zip .
@@ -62,7 +68,7 @@ jobs:
           if-no-files-found: error
 
   sign:
-    needs: build
+    needs: [verify, build]
     runs-on: ubuntu-latest
     environment: release-signing
     steps:
@@ -70,6 +76,14 @@ jobs:
         with:
           name: unsigned-apk
       - run: sdkmanager 'build-tools;35.0.0'
+      - name: Check unsigned APK version code
+        env:
+          VERSION_CODE: ${{ needs.verify.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app-release.apk)
+          actual=$(sed -n "s/^package: .* versionCode='\([^']*\)'.*/\1/p" <<< "$badging")
+          [[ "$actual" == "$VERSION_CODE" ]]
       - name: Sign and verify release APK
         env:
           POMODORO_KEYSTORE_BASE64: ${{ secrets.POMODORO_KEYSTORE_BASE64 }}
@@ -123,8 +137,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_COMMIT: ${{ needs.verify.outputs.commit }}
+          VERSION_CODE: ${{ needs.verify.outputs.version_code }}
         run: |
           set -euo pipefail
           [[ "$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")" == "$RELEASE_COMMIT" ]]
+          current_code=$(bash .github/scripts/check-android-version.sh "$RELEASE_TAG")
+          [[ "$current_code" == "$VERSION_CODE" ]]
           gh release create "$RELEASE_TAG" --verify-tag --generate-notes \
             assets/pomodoro.apk assets/pomodoro-web.zip

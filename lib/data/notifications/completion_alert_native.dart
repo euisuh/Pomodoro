@@ -19,12 +19,19 @@ Future<Duration?> completionClock() async {
   }
 }
 
-Future<void> updateCompletionAlert(Duration? delay, String message) async {
+Future<void> updateCompletionAlert(Duration? delay, String message,
+    {String? sessionId, bool preserveDelivered = false}) async {
   if (!_supported) return;
   try {
     await _channel.invokeMethod<void>(
       delay == null ? 'cancel' : 'schedule',
-      delay == null ? null : {'delayMs': delay.inMilliseconds, 'body': message},
+      delay == null
+          ? (preserveDelivered ? true : null)
+          : {
+              'delayMs': delay.inMilliseconds,
+              'body': message,
+              'sessionId': sessionId
+            },
     );
   } on PlatformException catch (error) {
     debugPrint('Could not schedule completion alert: $error');
@@ -33,8 +40,24 @@ Future<void> updateCompletionAlert(Duration? delay, String message) async {
   }
 }
 
-void signalCompletion(String message, {required bool restored}) {
+Future<void> requestCompletionPermission() async {}
+
+Future<void> signalCompletion(String message,
+    {required bool restored, String? sessionId}) async {
   if (restored) return;
-  SystemSound.play(SystemSoundType.alert);
-  HapticFeedback.vibrate();
+  if (!_supported) {
+    HapticFeedback.vibrate();
+    await SystemSound.play(SystemSoundType.alert);
+    return;
+  }
+  try {
+    final played = await _channel.invokeMethod<bool>('play', sessionId);
+    if (played == true && defaultTargetPlatform == TargetPlatform.android) {
+      await HapticFeedback.vibrate();
+    }
+  } on PlatformException catch (error) {
+    debugPrint('Could not play completion sound: $error');
+  } on MissingPluginException {
+    // Preview and widget-test environments have no native runner.
+  }
 }
