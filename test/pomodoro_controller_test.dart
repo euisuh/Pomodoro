@@ -128,4 +128,40 @@ void main() {
     expect(monotonic.completed, 1);
     expect(monotonic.isRunning, isFalse);
   });
+
+  test('platform clock establishes a baseline and only adds missed time', () {
+    var elapsed = Duration.zero;
+    final timer = PomodoroController(elapsed: () => elapsed);
+    addTearDown(timer.dispose);
+    timer.start();
+
+    timer.syncPlatformClock(const Duration(hours: 1));
+    expect(timer.timeUntilEnd, const Duration(minutes: 25));
+
+    elapsed = const Duration(minutes: 2);
+    timer.syncPlatformClock(const Duration(hours: 1, minutes: 12));
+    expect(timer.timeUntilEnd, const Duration(minutes: 13));
+
+    timer.syncPlatformClock(const Duration(hours: 1, minutes: 11));
+    expect(timer.timeUntilEnd, const Duration(minutes: 13));
+  });
+
+  test('visibility restoration accounts for time missed by the clock once', () {
+    var elapsed = Duration.zero;
+    final timer = PomodoroController(now: () => now, elapsed: () => elapsed);
+    addTearDown(timer.dispose);
+    timer.start();
+    timer.markBackground();
+
+    now = now.add(const Duration(minutes: 20));
+    elapsed = const Duration(minutes: 2);
+    timer.reconcileBackground();
+    timer.reconcileBackground();
+    expect(timer.timeUntilEnd, const Duration(minutes: 5));
+
+    timer.markBackground();
+    now = now.subtract(const Duration(hours: 1));
+    timer.reconcileBackground();
+    expect(timer.timeUntilEnd, const Duration(minutes: 5));
+  });
 }

@@ -2,18 +2,22 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:animated_text_kit/animated_text_kit.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pomodoro/data/notifications/completion_alert.dart';
 import 'package:pomodoro/data/provider/api_service.dart';
+import 'package:pomodoro/data/timer_tab.dart';
 import 'package:pomodoro/domain/pomodoro_controller.dart';
 import 'package:pomodoro/ui/widgets/progress_fraction.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.now});
+  const HomeScreen({super.key, this.now, this.preset});
 
   final DateTime Function()? now;
+  final Uri? preset;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -23,16 +27,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const _sessionKey = 'timerSession';
   static const _settingsKey = 'timerMinutes';
   static const _phaseLabels = ['Focus', 'Short break', 'Long break'];
+  static const _presetKeys = ['focus', 'short', 'long'];
 
   late final PomodoroController _timer;
   Widget? _quoteAnimation;
   bool _settingsReady = false;
   bool _savingSettings = false;
   bool _completedTransition = false;
+  bool _completingOnResume = false;
+  bool _ownsTimer = !kIsWeb;
+  int _settingsLoad = 0;
+  late final void Function() _closeTab;
   SharedPreferences? _preferences;
   Future<void> _sessionWrite = Future.value();
 
-  bool get _controlsEnabled => _settingsReady && !_savingSettings;
+  bool get _controlsEnabled => _ownsTimer && _settingsReady && !_savingSettings;
   String get _completionMessage =>
       _timer.phase == PomodoroPhase.focus ? 'Focus' : 'Break';
   String get _nextMessage =>
@@ -63,27 +72,57 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _loadSettings() async {
+    final load = ++_settingsLoad;
     try {
       final preferences = await SharedPreferences.getInstance();
-      if (!mounted) return;
+      if (kIsWeb) await preferences.reload();
+      if (!mounted || load != _settingsLoad) return;
       _preferences = preferences;
       final minutes = preferences
           .getStringList(_settingsKey)
           ?.map((value) => int.tryParse(value) ?? 0)
           .toList();
-      if (minutes != null &&
-          minutes.length == 3 &&
-          minutes.every((value) => value >= 1 && value <= 99)) {
-        _timer.configure(minutes);
+      final savedMinutes = minutes != null &&
+              minutes.length == 3 &&
+              minutes.every((value) => value >= 1 && value <= 99)
+          ? minutes
+          : [25, 5, 15];
+      final preset = [
+        for (final key in _presetKeys)
+          int.tryParse(widget.preset?.queryParameters[key] ?? '') ?? 0,
+      ];
+      final importPreset = _ownsTimer &&
+          preset.every((value) => value >= 1 && value <= 99) &&
+          !listEquals(preset, savedMinutes);
+      if (importPreset) {
+        if (!await preferences.setStringList(
+            _settingsKey, preset.map((value) => '$value').toList())) {
+          throw StateError('Timer preset write failed');
+        }
+        if (!mounted || load != _settingsLoad) return;
       }
+      _timer.configure(importPreset ? preset : savedMinutes);
       final session = preferences.getString(_sessionKey);
-      if (session != null) {
+      if (importPreset) {
+        _persistSession();
+      } else if (session != null) {
         _timer.restore(jsonDecode(session) as Map<String, dynamic>);
       }
     } catch (error) {
       debugPrint('Could not load timer settings: $error');
     } finally {
-      if (mounted) setState(() => _settingsReady = true);
+      if (mounted && load == _settingsLoad) {
+        setState(() => _settingsReady = true);
+        if (_ownsTimer && _timer.isRunning) {
+          updateCompletionAlert(_timer.timeUntilEnd, _nextMessage);
+        }
+        if (kIsWeb &&
+            WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.hidden &&
+            _timer.isRunning) {
+          _timer.markBackground();
+        }
+      }
     }
   }
 
@@ -91,7 +130,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     Navigator.of(context).pop();
     final minutes = await showDialog<List<int>>(
       context: context,
-      builder: (context) => _TimerSettings(minutes: _timer.minutes),
+      builder: (context) => _TimerSettings(
+        minutes: _timer.minutes,
+        onCopyLink: kIsWeb ? _copyPreset : null,
+      ),
     );
     if (!mounted || minutes == null) return;
     setState(() => _savingSettings = true);
@@ -115,6 +157,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _copyPreset(List<int> minutes) async {
+    final link = Uri.base.replace(
+      queryParameters: {
+        for (var i = 0; i < _presetKeys.length; i++)
+          _presetKeys[i]: '${minutes[i]}',
+      },
+      fragment: '/',
+    );
+    String message;
+    try {
+      await Clipboard.setData(ClipboardData(text: link.toString()));
+      message = 'Preset link copied.';
+    } catch (_) {
+      message = 'Could not copy the preset link.';
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -124,15 +188,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       onSessionChanged: _sessionChanged,
     )..addListener(_refresh);
     WidgetsBinding.instance.addObserver(this);
+    _closeTab = observeTimerTab(
+      onStorageChanged: () {
+        if (!_ownsTimer) _loadSettings();
+      },
+      onAcquired: () {
+        setState(() {
+          _ownsTimer = true;
+          _settingsReady = false;
+        });
+        _loadSettings();
+      },
+      flush: () => _sessionWrite,
+    );
     _loadQuotes();
     _loadSettings();
     _syncClock();
   }
 
   void _sessionChanged() {
+    if (!_ownsTimer) {
+      _completedTransition = false;
+      return;
+    }
     if (_completedTransition) {
       _completedTransition = false;
-      signalCompletion(_completionMessage, restored: !_settingsReady);
+      final resumed =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      if (_settingsReady && resumed && !kIsWeb) {
+        updateCompletionAlert(null, '');
+      }
+      signalCompletion(_completionMessage,
+          restored: !_settingsReady ||
+              (!kIsWeb && (!resumed || _completingOnResume)));
     } else if (!_settingsReady) {
       return;
     } else {
@@ -146,7 +234,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _persistSession() {
     final preferences = _preferences;
-    if (preferences == null) return;
+    if (!_ownsTimer || preferences == null) return;
     final snapshot = jsonEncode(_timer.toJson());
     _sessionWrite = _sessionWrite.then((_) async {
       try {
@@ -170,25 +258,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!_settingsReady) return;
     if (state == AppLifecycleState.resumed) {
-      _timer.tick();
-      _syncClock();
+      if (kIsWeb) _timer.reconcileBackground();
+      _tick(resuming: true);
+      _syncClock(resuming: true);
     }
     if (state == AppLifecycleState.hidden && _timer.isRunning) {
       _timer.tick();
+      if (kIsWeb && _timer.isRunning) _timer.markBackground();
       if (_timer.isRunning) _persistSession();
     }
   }
 
-  Future<void> _syncClock() async {
+  void _tick({required bool resuming}) {
+    _completingOnResume = resuming;
+    _timer.tick();
+    _completingOnResume = false;
+  }
+
+  Future<void> _syncClock({bool resuming = false}) async {
     if (widget.now != null) return;
     final uptime = await completionClock();
     if (!mounted || uptime == null) return;
     _timer.syncPlatformClock(uptime);
-    _timer.tick();
+    _tick(resuming: resuming);
   }
 
   @override
   void dispose() {
+    _closeTab();
     WidgetsBinding.instance.removeObserver(this);
     _timer.dispose();
     super.dispose();
@@ -208,7 +305,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         : _timer.phase == PomodoroPhase.focus
             ? (isActive ? 'FOCUS' : 'START')
             : phaseLabel;
-    return Scaffold(
+    final screen = Scaffold(
       drawer: Drawer(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         elevation: 2,
@@ -266,6 +363,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           : Theme.of(context).disabledColor,
       body: Column(
         children: [
+          if (kIsWeb && !_ownsTimer && _settingsReady)
+            const Text('Timer controls are available in the other tab.',
+                style: TextStyle(color: Colors.white)),
           Flexible(
             flex: 1,
             child: Container(
@@ -394,13 +494,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ],
       ),
     );
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.space): () {
+          if (!_controlsEnabled) return;
+          isActive ? _timer.pause() : _timer.start();
+        },
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (_controlsEnabled) _timer.stop();
+        },
+        const CharacterActivator('?'): () => showDialog<void>(
+              context: context,
+              builder: (context) => const AlertDialog(
+                title: Text('Keyboard shortcuts'),
+                content: Text('Space — Start or pause\nEsc — Stop'),
+              ),
+            ),
+      },
+      child: Focus(
+        autofocus: true,
+        child: screen,
+      ),
+    );
   }
 }
 
 class _TimerSettings extends StatefulWidget {
-  const _TimerSettings({required this.minutes});
+  const _TimerSettings({required this.minutes, this.onCopyLink});
 
   final List<int> minutes;
+  final ValueChanged<List<int>>? onCopyLink;
 
   @override
   State<_TimerSettings> createState() => _TimerSettingsState();
@@ -442,6 +565,16 @@ class _TimerSettingsState extends State<_TimerSettings> {
         ),
       ),
       actions: [
+        if (widget.onCopyLink != null)
+          TextButton(
+            onPressed: () {
+              if (!_form.currentState!.validate()) return;
+              _form.currentState!.save();
+              Navigator.pop(context);
+              widget.onCopyLink!(minutes);
+            },
+            child: const Text('Copy link'),
+          ),
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),

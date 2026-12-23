@@ -44,6 +44,14 @@ void main() {
   testWidgets('restores running and completed sessions across launches', (
     tester,
   ) async {
+    const channel = MethodChannel('pomodoro/completion');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     var now = DateTime.utc(2026);
     Future<void> launch() async {
       await tester.pumpWidget(MaterialApp(home: HomeScreen(now: () => now)));
@@ -55,10 +63,13 @@ void main() {
     await tester.pump();
     await tester.pumpWidget(const SizedBox.shrink());
 
+    calls.clear();
     now = now.add(const Duration(minutes: 10));
     await launch();
     expect(find.text('15:00'), findsOneWidget);
     expect(find.byTooltip('Pause'), findsOneWidget);
+    expect(calls.single.method, 'schedule');
+    expect(calls.single.arguments, {'delayMs': 900000, 'body': 'Break'});
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     now = now.add(const Duration(minutes: 16));
@@ -70,6 +81,31 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await launch();
     expect(find.text('05:00'), findsOneWidget);
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
+
+  testWidgets('preset durations and keyboard controls reach the timer', (
+    tester,
+  ) async {
+    await tester.pumpWidget(MaterialApp(
+      home: HomeScreen(
+        now: () => tester.binding.clock.now(),
+        preset: Uri.parse('https://example.com/?focus=50&short=10&long=30'),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('50:00'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byTooltip('Pause'), findsOneWidget);
+    expect(find.text('49:59'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(find.text('PAUSED'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.text('50:00'), findsOneWidget);
   });
 
   testWidgets('start schedules a mobile alert and pause and stop cancel it', (

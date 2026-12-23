@@ -1,5 +1,5 @@
 name: pomodoro
-description: Pomodoro timer built with Flutter.
+description: Offline Pomodoro timer with background completion alerts and session restore.
 
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.

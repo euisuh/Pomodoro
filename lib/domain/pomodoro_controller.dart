@@ -11,7 +11,7 @@ class PomodoroController extends ChangeNotifier {
     this.onComplete,
     this.onSessionChanged,
   })  : _now = now ?? DateTime.now,
-        _testElapsed = elapsed ??
+        _monotonicSource = elapsed ??
             (now == null
                 ? null
                 : () => Duration(microseconds: now().microsecondsSinceEpoch));
@@ -19,10 +19,11 @@ class PomodoroController extends ChangeNotifier {
   static const roundsPerCycle = 4;
 
   final DateTime Function() _now;
-  final Duration Function()? _testElapsed;
+  final Duration Function()? _monotonicSource;
   final _stopwatch = Stopwatch()..start();
   Duration? _platformClockOffset;
   Duration _sleepCorrection = Duration.zero;
+  Duration? _backgroundClockOffset;
   final VoidCallback? onComplete;
   final VoidCallback? onSessionChanged;
   Timer? _timer;
@@ -100,15 +101,30 @@ class PomodoroController extends ChangeNotifier {
 
   // The native boot clock includes time spent in deep sleep.
   void syncPlatformClock(Duration uptime) {
-    if (_testElapsed != null) return;
-    final offset = uptime - _stopwatch.elapsed;
+    final offset = uptime - _monotonic();
     _platformClockOffset ??= offset;
     final correction = offset - _platformClockOffset!;
     if (correction > _sleepCorrection) _sleepCorrection = correction;
   }
 
-  Duration _elapsed() =>
-      _testElapsed?.call() ?? _stopwatch.elapsed + _sleepCorrection;
+  void markBackground() {
+    _backgroundClockOffset = _wallClockOffset();
+  }
+
+  void reconcileBackground() {
+    final offset = _backgroundClockOffset;
+    _backgroundClockOffset = null;
+    if (offset == null || !isRunning) return;
+    final missed = _wallClockOffset() - offset;
+    if (missed > Duration.zero) _sleepCorrection += missed;
+  }
+
+  Duration _wallClockOffset() =>
+      Duration(microseconds: _now().microsecondsSinceEpoch) - _monotonic();
+
+  Duration _monotonic() => _monotonicSource?.call() ?? _stopwatch.elapsed;
+
+  Duration _elapsed() => _monotonic() + _sleepCorrection;
 
   void _run(Duration remaining) {
     _deadline = _elapsed() + remaining;
@@ -158,6 +174,7 @@ class PomodoroController extends ChangeNotifier {
   }
 
   void _cancel() {
+    _backgroundClockOffset = null;
     _timer?.cancel();
     _timer = null;
     _deadline = null;

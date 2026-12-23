@@ -1,4 +1,4 @@
-package com.example.pomodoro
+package io.github.euisuh.pomodoro
 
 import android.Manifest
 import android.app.AlarmManager
@@ -36,11 +36,17 @@ class MainActivity : FlutterActivity() {
                     }
                     "schedule" -> {
                         val delay = call.argument<Number>("delayMs")!!.toLong().coerceAtLeast(0)
-                        alarm.setAndAllowWhileIdle(
-                            AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                            SystemClock.elapsedRealtime() + delay,
-                            completionIntent(call.argument<String>("body"))
-                        )
+                        val trigger = SystemClock.elapsedRealtime() + delay
+                        val intent = completionIntent(call.argument<String>("body"))
+                        try {
+                            if (Build.VERSION.SDK_INT >= 31 && !alarm.canScheduleExactAlarms()) {
+                                alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, trigger, intent)
+                            } else {
+                                alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, trigger, intent)
+                            }
+                        } catch (_: SecurityException) {
+                            alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, trigger, intent)
+                        }
                         if (Build.VERSION.SDK_INT >= 33 && !requestedNotifications &&
                             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
                                 PackageManager.PERMISSION_GRANTED
