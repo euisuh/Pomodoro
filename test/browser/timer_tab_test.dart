@@ -68,18 +68,6 @@ void main() {
   testWidgets('waiting tab discards its preset and restores on takeover', (
     tester,
   ) async {
-    try {
-      await body(tester);
-    } catch (e, st) {
-      print('DIAG $e\n$st');
-      rethrow;
-    }
-  }, timeout: const Timeout(Duration(seconds: 90)));
-}
-
-// ignore_for_file: avoid_print
-Future<void> body(WidgetTester tester) async {
-  {
     final now = DateTime.utc(2026);
     SharedPreferences.setMockInitialValues({
       'timerMinutes': ['12', '5', '15'],
@@ -102,12 +90,8 @@ Future<void> body(WidgetTester tester) async {
     addTearDown(() {
       if (!ownerClosed) closeOwner();
     });
-    await tester.runAsync(() => acquired.future.timeout(
-          const Duration(seconds: 20),
-          onTimeout: () => throw StateError('owner never acquired lock'),
-        ));
+    await tester.runAsync(() => acquired.future);
 
-    print('STEP owner acquired');
     final originalUrl = Uri.base;
     addTearDown(() =>
         web.window.history.replaceState(null, '', originalUrl.toString()));
@@ -132,13 +116,11 @@ Future<void> body(WidgetTester tester) async {
       }
     }
 
-    print('STEP pumped');
     final waiting = find.text('Timer controls are available in the other tab.');
     await waitFor(waiting);
     expect(waiting, findsOneWidget);
     expect(Uri.base, originalUrl);
     expect(find.text('08:00'), findsOneWidget);
-    print('STEP before close');
     closeOwner();
     ownerClosed = true;
 
@@ -152,11 +134,8 @@ Future<void> body(WidgetTester tester) async {
     expect(activePause, findsOneWidget);
     expect(find.text('08:00'), findsOneWidget);
     expect(find.text('Replace current session?'), findsNothing);
-    print('STEP before prefs');
-    final preferences = (await tester.runAsync(SharedPreferences.getInstance))!;
+    final preferences = await SharedPreferences.getInstance();
     expect(preferences.getStringList('timerMinutes'), ['12', '5', '15']);
-    print('STEP before dispose');
     await tester.pumpWidget(const SizedBox.shrink());
-    print('STEP end ${tester.takeException()}');
-  }
+  });
 }
