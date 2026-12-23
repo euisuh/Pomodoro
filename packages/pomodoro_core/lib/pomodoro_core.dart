@@ -3,12 +3,15 @@ import 'dart:async';
 enum PomodoroPhase { focus, shortBreak, longBreak }
 
 class PomodoroController {
+  /// Set [automaticTicks] to false when the host calls [tick] itself.
   PomodoroController({
     DateTime Function()? now,
     Duration Function()? elapsed,
+    bool automaticTicks = true,
     this.onComplete,
     this.onSessionChanged,
   })  : _now = now ?? DateTime.now,
+        _automaticTicks = automaticTicks,
         _monotonicSource = elapsed ??
             (now == null
                 ? null
@@ -18,6 +21,7 @@ class PomodoroController {
 
   final DateTime Function() _now;
   final Duration Function()? _monotonicSource;
+  final bool _automaticTicks;
   final _stopwatch = Stopwatch()..start();
   Duration? _platformClockOffset;
   Duration _sleepCorrection = Duration.zero;
@@ -73,6 +77,12 @@ class PomodoroController {
                 .entries
                 .every((entry) => minutes[entry.key] == entry.value)) ||
         (endAt != null && (endAt is! int || endAt.abs() > 8640000000000000))) {
+      return;
+    }
+    final roundInCycle = completed % roundsPerCycle;
+    if ((phase == PomodoroPhase.shortBreak && roundInCycle == 0) ||
+        (phase == PomodoroPhase.longBreak &&
+            (completed == 0 || roundInCycle != 0))) {
       return;
     }
     final fullInterval = Duration(minutes: _minutes[phase.index]);
@@ -137,7 +147,9 @@ class PomodoroController {
 
   void _run(Duration remaining) {
     _deadline = _elapsed() + remaining;
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => tick());
+    if (_automaticTicks) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) => tick());
+    }
   }
 
   void tick() {

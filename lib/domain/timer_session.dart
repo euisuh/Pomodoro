@@ -51,9 +51,12 @@ class TimerSession {
   bool _completed = false;
   bool _presetConsumed = false;
   int _load = 0;
+  Future<void> Function()? _retryStorage;
 
   bool get canControl => _ready && _ownsTimer;
   bool get waiting => _ready && !_ownsTimer;
+  bool get storageUnavailable => _retryStorage != null;
+  Future<void>? retryStorage() => _retryStorage?.call();
   bool get hasSession =>
       timer.isRunning ||
       timer.remaining < timer.duration ||
@@ -119,6 +122,7 @@ class TimerSession {
     final load = ++_load;
     bool current() => !_disposed && load == _load;
     _ready = false;
+    _retryStorage = null;
     onChanged();
     try {
       final preferences = _isolated ? null : await _preferencesProvider();
@@ -163,7 +167,13 @@ class TimerSession {
       if (preset != null && !listEquals(preset, savedMinutes)) {
         if (hasSession && !(await confirmPreset?.call() ?? false)) return;
         if (current()) {
-          await applyPreset(preset);
+          try {
+            await applyPreset(preset);
+          } catch (error) {
+            debugPrint('Could not save timer preset: $error');
+            if (current()) onSaveError();
+            return;
+          }
           if (current()) {
             _alert(null, '');
             _persist();
@@ -172,10 +182,14 @@ class TimerSession {
       }
     } catch (error) {
       debugPrint('Could not load timer settings: $error');
+      if (current()) {
+        _retryStorage =
+            () => this.load(preset: preset, confirmPreset: confirmPreset);
+      }
     } finally {
       if (current()) {
-        _ready = true;
-        if (_ownsTimer && timer.isRunning) {
+        _ready = !storageUnavailable;
+        if (_ready && _ownsTimer && timer.isRunning) {
           _alert(timer.timeUntilEnd, _nextPhase);
         }
         if (kIsWeb &&

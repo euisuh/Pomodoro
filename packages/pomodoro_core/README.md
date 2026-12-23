@@ -23,3 +23,13 @@ restore and uses monotonic elapsed time while running. Inject `now` and `elapsed
 for deterministic tests. To account for deep sleep, pass boot uptime to
 `syncPlatformClock()` initially and on resume, then call `tick()`. The host app
 owns platform clock integration, storage and notifications.
+
+For host-managed ticks and deterministic simulations, pass
+`automaticTicks: false` and call `tick()` after advancing the injected clocks.
+Use `markBackground()` when hiding a browser tab and
+`reconcileBackground()` before ticking on return. Positive wall-clock jumps
+while hidden count as missed time because the browser cannot distinguish them
+from time spent asleep.
+
+From this directory, run `dart pub publish --dry-run` to validate the package
+before publishing a release to pub.dev.

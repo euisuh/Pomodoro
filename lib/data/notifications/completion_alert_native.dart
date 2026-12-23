@@ -33,8 +33,18 @@ Future<void> updateCompletionAlert(Duration? delay, String message) async {
   }
 }
 
-void signalCompletion(String message, {required bool restored}) {
+Future<void> signalCompletion(String message, {required bool restored}) async {
   if (restored) return;
-  SystemSound.play(SystemSoundType.alert);
   HapticFeedback.vibrate();
+  if (defaultTargetPlatform != TargetPlatform.android) {
+    await SystemSound.play(SystemSoundType.alert);
+    return;
+  }
+  try {
+    await _channel.invokeMethod<void>('play');
+  } on PlatformException catch (error) {
+    debugPrint('Could not play completion sound: $error');
+  } on MissingPluginException {
+    // Preview and widget-test environments have no native runner.
+  }
 }

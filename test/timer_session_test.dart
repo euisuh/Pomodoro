@@ -7,6 +7,7 @@ import 'package:pomodoro/domain/timer_session.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   final initialTime = DateTime.utc(2026);
   const minutes = [12, 5, 15];
 
@@ -17,6 +18,34 @@ void main() {
         'endAt': end.millisecondsSinceEpoch,
         'minutes': minutes,
       });
+
+  test('storage failure disables controls until retry restores persistence',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    var attempts = 0;
+    final session = TimerSession(
+      now: () => initialTime,
+      lifecycle: AppLifecycleState.resumed,
+      onChanged: () {},
+      onSaveError: () => fail('Could not persist session'),
+      preferences: () async {
+        if (attempts++ == 0) throw StateError('Storage unavailable');
+        return SharedPreferences.getInstance();
+      },
+    );
+    addTearDown(session.dispose);
+    await session.load();
+    expect(session.storageUnavailable, isTrue);
+    expect(session.canControl, isFalse);
+
+    await session.retryStorage();
+    expect(session.storageUnavailable, isFalse);
+    expect(session.canControl, isTrue);
+    session.timer.start();
+    await session.flushed;
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('timerSession'), isNotNull);
+  });
 
   test('corrupt settings do not prevent restoring a custom session', () async {
     SharedPreferences.setMockInitialValues({

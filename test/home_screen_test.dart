@@ -220,4 +220,64 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('12:00'), findsOneWidget);
   });
+
+  testWidgets('settings preserve a running round unless changes are confirmed',
+      (tester) async {
+    var now = DateTime.utc(2026);
+    await tester.pumpWidget(MaterialApp(home: HomeScreen(now: () => now)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Start'));
+    now = now.add(const Duration(minutes: 2));
+    await tester.pump(const Duration(seconds: 1));
+
+    Future<void> saveSettings({String? focus}) async {
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SETTINGS'));
+      await tester.pumpAndSettle();
+      if (focus != null) {
+        await tester.enterText(find.byType(TextFormField).first, focus);
+      }
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+    }
+
+    await saveSettings();
+    expect(find.text('Replace current session?'), findsNothing);
+    expect(find.text('23:00'), findsOneWidget);
+    expect(find.byTooltip('Pause'), findsOneWidget);
+
+    await saveSettings(focus: '12');
+    await tester.tap(find.text('Keep session'));
+    await tester.pumpAndSettle();
+    expect(find.text('23:00'), findsOneWidget);
+    expect(find.byTooltip('Pause'), findsOneWidget);
+
+    await saveSettings(focus: '12');
+    await tester.tap(find.text('Apply preset'));
+    await tester.pumpAndSettle();
+    expect(find.text('12:00'), findsOneWidget);
+    expect(find.byTooltip('Start'), findsOneWidget);
+  });
+
+  testWidgets('foreground Android completion cancels the alarm and plays once',
+      (tester) async {
+    const channel = MethodChannel('pomodoro/completion');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    var now = DateTime.utc(2026);
+    await tester.pumpWidget(MaterialApp(home: HomeScreen(now: () => now)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Start'));
+    now = now.add(const Duration(minutes: 25));
+    await tester.pump(const Duration(seconds: 2));
+    expect(calls, ['schedule', 'cancel', 'play']);
+    expect(find.text('05:00'), findsOneWidget);
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 }

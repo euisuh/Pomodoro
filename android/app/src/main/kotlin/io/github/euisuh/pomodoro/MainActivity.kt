@@ -10,7 +10,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -40,6 +44,19 @@ class MainActivity : FlutterActivity() {
                 val alarm = getSystemService(AlarmManager::class.java)
                 when (call.method) {
                     "clock" -> result.success(SystemClock.elapsedRealtime())
+                    "play" -> {
+                        try {
+                            val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
+                            try {
+                                tone.startTone(ToneGenerator.TONE_PROP_BEEP, 250)
+                            } finally {
+                                Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 250L)
+                            }
+                            result.success(null)
+                        } catch (error: RuntimeException) {
+                            result.error("play-failed", error.message, null)
+                        }
+                    }
                     "cancel" -> {
                         alarm.cancel(completionIntent())
                         getSystemService(NotificationManager::class.java).cancel(ALERT_ID)

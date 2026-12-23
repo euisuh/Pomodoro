@@ -9,7 +9,7 @@ A Flutter focus timer based on the [POMO UIKIT](https://www.behance.net/gallery/
 ## How it works
 
 - Start a 25-minute focus interval, then start the suggested 5-minute break. Every fourth focus interval earns a 15-minute break.
-- Pause to keep the time left. Stop resets the cycle. **Settings** in the drawer saves custom intervals of 1–99 minutes.
+- Pause to keep the time left. Stop resets the cycle. **Settings** in the drawer saves custom intervals of 1–99 minutes. Saving unchanged values keeps the current countdown. Changing durations during a session asks before resetting it.
 - Press **Space** to start or pause, **Esc** to stop, or **?** for shortcuts.
 - In web settings, use **Copy link** to share durations. The tab that owns the timer reads the preset once and asks before replacing a session in progress. Waiting tabs discard incoming presets.
 
@@ -17,6 +17,7 @@ A Flutter focus timer based on the [POMO UIKIT](https://www.behance.net/gallery/
 <summary>Platform notes</summary>
 
 - The timer restores the phase, countdown and cycle after reopening. Elapsed time drives the countdown while the process is alive. After process termination, restore uses a saved wall-clock deadline.
+- If timer storage fails to open, controls stay disabled until you retry successfully.
 - Android and iOS can schedule completion alerts if notifications are allowed. Pause and Stop cancel alerts. Android uses an in-app sound while the activity is resumed and a notification in the background. Android uses exact alarms when permitted and may deliver fallback alerts late. Reopen after a force-stop or reboot to re-arm the timer.
 - On the web, one tab owns controls and alerts through Web Locks. Other tabs follow saved state and can take over when the owner closes. When Web Locks are unavailable, each tab runs independently in memory until the page reloads. The browser updates the tab title and can show a notification on HTTPS or localhost. Hidden-tab throttling may delay completion checks by about a minute. A suspended tab checks its clock when visible again, and a forward wall-clock change while hidden can advance the countdown.
 - The timer, quotes and bundled Montserrat font work offline after the app loads.
@@ -37,6 +38,7 @@ Use Flutter 3.44.7. Android builds also require a JDK (17+) and the Android SDK.
 flutter pub get --enforce-lockfile
 flutter run
 dart format --output=none --set-exit-if-changed .
+bash .github/scripts/check-android-version-test.sh
 flutter analyze
 flutter test
 flutter test --platform chrome test/browser
@@ -56,7 +58,9 @@ flutter build ios --no-codesign --debug
 ## Reuse the timer controller
 
 The app uses [Pomodoro Core](packages/pomodoro_core), a standalone Dart package
-with injectable clocks, sleep correction and session snapshots.
+with injectable clocks, optional host-driven ticks, sleep correction and session
+snapshots. See the package README for deterministic simulation and pub.dev
+release validation.
 
 ## License
 

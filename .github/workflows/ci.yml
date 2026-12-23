@@ -23,6 +23,7 @@ jobs:
       - run: dart pub get
         working-directory: packages/pomodoro_core
       - run: dart format --output=none --set-exit-if-changed .
+      - run: bash .github/scripts/check-android-version-test.sh
       - run: flutter analyze
       - run: flutter test
       - run: dart test

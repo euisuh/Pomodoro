@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:test/test.dart';
 import 'package:pomodoro_core/pomodoro_core.dart';
 
@@ -181,5 +183,77 @@ void main() {
     now = now.subtract(const Duration(hours: 1));
     timer.reconcileBackground();
     expect(timer.timeUntilEnd, const Duration(minutes: 5));
+  });
+
+  test('invalid break snapshots leave the current session intact', () {
+    controller.start();
+    final original = controller.toJson();
+    for (final (phase, completed) in [
+      ('shortBreak', 0),
+      ('shortBreak', 4),
+      ('longBreak', 0),
+      ('longBreak', 3),
+    ]) {
+      controller.restore({
+        ...original,
+        'phase': phase,
+        'completed': completed,
+        'remainingUs': const Duration(minutes: 1).inMicroseconds,
+      });
+      expect(controller.toJson(), original);
+    }
+  });
+
+  test('seeded hidden intervals follow elapsed time and positive wall jumps',
+      () {
+    final random = Random(491);
+    var elapsed = Duration.zero;
+    final timer = PomodoroController(
+      now: () => now,
+      elapsed: () => elapsed,
+      automaticTicks: false,
+      onComplete: () => signals++,
+    )..configure([1, 1, 1]);
+    addTearDown(timer.dispose);
+
+    var remaining = 60;
+    var completed = 0;
+    var phase = PomodoroPhase.focus;
+    var completions = 0;
+    timer.start();
+    for (var index = 0; index < 300; index++) {
+      timer.markBackground();
+      final seconds = random.nextInt(71);
+      final wallJump = random.nextInt(61) - 30;
+      elapsed += Duration(seconds: seconds);
+      now = now.add(Duration(seconds: seconds + wallJump));
+      timer.reconcileBackground();
+      timer.reconcileBackground();
+      timer.tick();
+      timer.tick();
+
+      remaining -= seconds + max(0, wallJump);
+      if (remaining <= 0) {
+        if (phase == PomodoroPhase.focus) {
+          completed++;
+          phase = completed % 4 == 0
+              ? PomodoroPhase.longBreak
+              : PomodoroPhase.shortBreak;
+        } else {
+          phase = PomodoroPhase.focus;
+        }
+        completions++;
+        remaining = 60;
+        expect(timer.isRunning, isFalse, reason: 'Step $index');
+        timer.start();
+      } else {
+        expect(timer.isRunning, isTrue, reason: 'Step $index');
+      }
+      expect(timer.remaining, Duration(seconds: remaining),
+          reason: 'Step $index');
+      expect(timer.phase, phase, reason: 'Step $index');
+      expect(timer.completed, completed, reason: 'Step $index');
+      expect(signals, completions, reason: 'Step $index');
+    }
   });
 }

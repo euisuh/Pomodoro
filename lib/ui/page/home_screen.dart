@@ -59,7 +59,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Replace current session?'),
-          content: const Text('Applying this preset resets the timer.'),
+          content:
+              const Text('Changing the timer durations resets the session.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -83,10 +84,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onCopyLink: kIsWeb ? _copyPreset : null,
       ),
     );
-    if (!mounted || minutes == null) return;
+    if (!mounted || minutes == null || listEquals(minutes, _timer.minutes)) {
+      return;
+    }
     setState(() => _savingSettings = true);
 
     try {
+      if (_session.hasSession && !await _confirmPreset()) return;
+      if (!mounted) return;
       await _session.applyPreset(minutes);
     } catch (error) {
       if (mounted) {
@@ -222,6 +227,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           : Theme.of(context).disabledColor,
       body: Column(
         children: [
+          if (_session.storageUnavailable)
+            TextButton(
+              onPressed: _session.retryStorage,
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              child: const Text('Timer storage unavailable. Retry'),
+            ),
           if (_session.waiting)
             const Text(
               'Timer controls are available in the other tab.',
@@ -401,7 +412,6 @@ class _TimerSettingsState extends State<_TimerSettings> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('Saving resets the current cycle and session count.'),
               for (final phase in PomodoroPhase.values)
                 TextFormField(
                   initialValue: '${minutes[phase.index]}',
