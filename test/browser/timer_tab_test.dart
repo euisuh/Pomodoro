@@ -78,6 +78,7 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 90)));
 }
 
+// ignore_for_file: avoid_print
 Future<void> body(WidgetTester tester) async {
   {
     final now = DateTime.utc(2026);
@@ -107,6 +108,7 @@ Future<void> body(WidgetTester tester) async {
           onTimeout: () => throw StateError('owner never acquired lock'),
         ));
 
+    print('STEP owner acquired');
     final originalUrl = Uri.base;
     addTearDown(() =>
         web.window.history.replaceState(null, '', originalUrl.toString()));
@@ -131,11 +133,13 @@ Future<void> body(WidgetTester tester) async {
       }
     }
 
+    print('STEP pumped');
     final waiting = find.text('Timer controls are available in the other tab.');
     await waitFor(waiting);
     expect(waiting, findsOneWidget);
     expect(Uri.base, originalUrl);
     expect(find.text('08:00'), findsOneWidget);
+    print('STEP before close');
     closeOwner();
     ownerClosed = true;
 
@@ -149,8 +153,11 @@ Future<void> body(WidgetTester tester) async {
     expect(activePause, findsOneWidget);
     expect(find.text('08:00'), findsOneWidget);
     expect(find.text('Replace current session?'), findsNothing);
+    print('STEP before prefs');
     final preferences = (await tester.runAsync(SharedPreferences.getInstance))!;
     expect(preferences.getStringList('timerMinutes'), ['12', '5', '15']);
+    print('STEP before dispose');
     await tester.pumpWidget(const SizedBox.shrink());
+    print('STEP end ${tester.takeException()}');
   }
 }
