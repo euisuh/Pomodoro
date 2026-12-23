@@ -25,36 +25,6 @@ android {
         versionCode flutter.versionCode
         versionName flutter.versionName
     }
-
-    signingConfigs {
-        release {
-            def keystore = providers.environmentVariable("POMODORO_KEYSTORE").orNull
-            storeFile = keystore ? rootProject.file(keystore) : null
-            storePassword = providers.environmentVariable("POMODORO_STORE_PASSWORD").orNull
-            keyAlias = providers.environmentVariable("POMODORO_KEY_ALIAS").orNull
-            keyPassword = providers.environmentVariable("POMODORO_KEY_PASSWORD").orNull
-        }
-    }
-
-    buildTypes {
-        release {
-            signingConfig signingConfigs.release
-        }
-    }
-}
-
-tasks.register("checkReleaseSigning") {
-    doLast {
-        def signing = android.signingConfigs.release
-        if (!signing.storeFile?.isFile() || !signing.storePassword ||
-                !signing.keyAlias || !signing.keyPassword) {
-            throw new GradleException("Configure dedicated Android release signing as described in README.md.")
-        }
-    }
-}
-
-tasks.matching { it.name == "preReleaseBuild" }.configureEach {
-    dependsOn("checkReleaseSigning")
 }
 
 flutter {

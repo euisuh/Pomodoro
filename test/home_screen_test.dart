@@ -108,6 +108,54 @@ void main() {
     expect(find.text('50:00'), findsOneWidget);
   });
 
+  for (final session in ['[]', '{']) {
+    testWidgets('recovers from corrupt session $session', (tester) async {
+      SharedPreferences.setMockInitialValues({'timerSession': session});
+      await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+      await tester.pumpAndSettle();
+
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.containsKey('timerSession'), isFalse);
+      expect(find.text('25:00'), findsOneWidget);
+      await tester.tap(find.byTooltip('Start'));
+      await tester.pump();
+      expect(find.byTooltip('Pause'), findsOneWidget);
+    });
+  }
+
+  testWidgets('a preset needs confirmation to replace a running session', (
+    tester,
+  ) async {
+    final now = DateTime.utc(2026);
+    await tester.pumpWidget(MaterialApp(home: HomeScreen(now: () => now)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Start'));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    final preset = Uri.parse('https://example.com/?focus=50&short=10&long=30');
+
+    Future<void> openPreset() async {
+      await tester.pumpWidget(
+        MaterialApp(home: HomeScreen(now: () => now, preset: preset)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Replace current session?'), findsOneWidget);
+    }
+
+    await openPreset();
+    await tester.tap(find.text('Keep session'));
+    await tester.pumpAndSettle();
+    expect(find.text('25:00'), findsOneWidget);
+    expect(find.byTooltip('Pause'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await openPreset();
+    await tester.tap(find.text('Apply preset'));
+    await tester.pumpAndSettle();
+    expect(find.text('50:00'), findsOneWidget);
+    expect(find.byTooltip('Start'), findsOneWidget);
+  });
+
   testWidgets('start schedules a mobile alert and pause and stop cancel it', (
     tester,
   ) async {

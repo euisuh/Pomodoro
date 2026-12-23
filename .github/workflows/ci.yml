@@ -30,7 +30,7 @@ jobs:
           name: pomodoro-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
-      - run: flutter build web --base-href /Pomodoro/
+      - run: flutter build web --base-href /Pomodoro/ --no-web-resources-cdn
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
         with:

@@ -41,6 +41,8 @@ dependencies:
   go_router: ^6.0.2
   introduction_screen: ^3.1.4
   web: ^1.1.1
+  pomodoro_core:
+    path: packages/pomodoro_core
   
 flutter_icons:
   android: "launcher_icon"

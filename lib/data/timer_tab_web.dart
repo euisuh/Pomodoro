@@ -11,6 +11,7 @@ void Function() observeTimerTab({
   required void Function() onStorageChanged,
   required void Function() onAcquired,
   required Future<void> Function() flush,
+  void Function()? onWaiting,
 }) {
   final released = Completer<void>();
   final abort = web.AbortController();
@@ -32,13 +33,26 @@ void Function() observeTimerTab({
       return null;
     }
 
-    unawaited(locks
-        .request('pomodoro-session', web.LockOptions(signal: abort.signal),
-            ((web.Lock lock) => hold().toJS).toJS)
-        .toDart
-        .then<void>((_) {}, onError: (Object error) {
-      if (!released.isCompleted) debugPrint('Timer tab lock failed: $error');
+    JSPromise<JSAny?> request({required bool ifAvailable}) => locks.request(
+          'pomodoro-session',
+          web.LockOptions(signal: abort.signal, ifAvailable: ifAvailable),
+          ((web.Lock? lock) {
+            if (lock != null) return hold().toJS;
+            if (released.isCompleted) return Future<JSAny?>.value().toJS;
+            onWaiting?.call();
+            return request(ifAvailable: false);
+          }).toJS,
+        );
+
+    unawaited(request(ifAvailable: onWaiting != null).toDart.then<void>((_) {},
+        onError: (Object error) {
+      if (!released.isCompleted) {
+        onWaiting?.call();
+        debugPrint('Timer tab lock failed: $error');
+      }
     }));
+  } else {
+    onWaiting?.call();
   }
 
   return () {
@@ -46,4 +60,17 @@ void Function() observeTimerTab({
     released.complete();
     abort.abort();
   };
+}
+
+void clearTimerPreset(List<String> keys) {
+  final uri = Uri.base;
+  final query = Map.of(uri.queryParametersAll);
+  if (!keys.any(query.containsKey)) return;
+  for (final key in keys) {
+    query.remove(key);
+  }
+  final clean = query.isEmpty
+      ? uri.toString().replaceFirst(RegExp(r'\?[^#]*'), '')
+      : uri.replace(queryParameters: query).toString();
+  web.window.history.replaceState(null, '', clean);
 }

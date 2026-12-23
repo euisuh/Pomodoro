@@ -37,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _completingOnResume = false;
   bool _ownsTimer = !kIsWeb;
   int _settingsLoad = 0;
+  bool _presetConsumed = false;
   late final void Function() _closeTab;
   SharedPreferences? _preferences;
   Future<void> _sessionWrite = Future.value();
@@ -71,8 +72,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  List<int>? _consumePreset() {
+    if (_presetConsumed || widget.preset == null) return null;
+    _presetConsumed = true;
+    try {
+      final query = widget.preset!.queryParameters;
+      clearTimerPreset(_presetKeys);
+      if (!_ownsTimer) return null;
+      final minutes = [
+        for (final key in _presetKeys) int.tryParse(query[key] ?? '') ?? 0,
+      ];
+      return minutes.every((value) => value >= 1 && value <= 99)
+          ? minutes
+          : null;
+    } catch (error) {
+      debugPrint('Could not read timer preset: $error');
+      return null;
+    }
+  }
+
   Future<void> _loadSettings() async {
     final load = ++_settingsLoad;
+    final preset = _consumePreset();
     try {
       final preferences = await SharedPreferences.getInstance();
       if (kIsWeb) await preferences.reload();
@@ -87,26 +108,52 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               minutes.every((value) => value >= 1 && value <= 99)
           ? minutes
           : [25, 5, 15];
-      final preset = [
-        for (final key in _presetKeys)
-          int.tryParse(widget.preset?.queryParameters[key] ?? '') ?? 0,
-      ];
-      final importPreset = _ownsTimer &&
-          preset.every((value) => value >= 1 && value <= 99) &&
-          !listEquals(preset, savedMinutes);
-      if (importPreset) {
+      _timer.configure(savedMinutes);
+      try {
+        final session = preferences.get(_sessionKey);
+        if (session != null) {
+          final decoded = session is String ? jsonDecode(session) : null;
+          if (decoded is! Map<String, dynamic>) {
+            throw const FormatException('Timer session must be an object');
+          }
+          _timer.restore(decoded);
+        }
+      } on FormatException {
+        if (_ownsTimer) await preferences.remove(_sessionKey);
+      }
+
+      if (preset != null && !listEquals(preset, savedMinutes)) {
+        if (!mounted || load != _settingsLoad) return;
+        if (_timer.isRunning ||
+            _timer.remaining < _timer.duration ||
+            _timer.completed > 0) {
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('Replace current session?'),
+              content: const Text('Applying this preset resets the timer.'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Keep session'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('Apply preset'),
+                ),
+              ],
+            ),
+          );
+          if (confirmed != true || !mounted || load != _settingsLoad) return;
+        }
         if (!await preferences.setStringList(
             _settingsKey, preset.map((value) => '$value').toList())) {
           throw StateError('Timer preset write failed');
         }
         if (!mounted || load != _settingsLoad) return;
-      }
-      _timer.configure(importPreset ? preset : savedMinutes);
-      final session = preferences.getString(_sessionKey);
-      if (importPreset) {
+        _timer.configure(preset);
+        updateCompletionAlert(null, '');
         _persistSession();
-      } else if (session != null) {
-        _timer.restore(jsonDecode(session) as Map<String, dynamic>);
       }
     } catch (error) {
       debugPrint('Could not load timer settings: $error');
@@ -190,7 +237,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _closeTab = observeTimerTab(
       onStorageChanged: () {
-        if (!_ownsTimer) _loadSettings();
+        if (!_ownsTimer && _settingsLoad != 0) _loadSettings();
       },
       onAcquired: () {
         setState(() {
@@ -199,10 +246,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         });
         _loadSettings();
       },
+      onWaiting: _loadSettings,
       flush: () => _sessionWrite,
     );
     _loadQuotes();
-    _loadSettings();
+    if (!kIsWeb) _loadSettings();
     _syncClock();
   }
 
