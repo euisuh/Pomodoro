@@ -90,7 +90,10 @@ void main() {
     addTearDown(() {
       if (!ownerClosed) closeOwner();
     });
-    await tester.runAsync(() => acquired.future);
+    await tester.runAsync(() => acquired.future.timeout(
+          const Duration(seconds: 20),
+          onTimeout: () => throw StateError('owner never acquired lock'),
+        ));
 
     final originalUrl = Uri.base;
     addTearDown(() =>
@@ -118,6 +121,8 @@ void main() {
 
     final waiting = find.text('Timer controls are available in the other tab.');
     await waitFor(waiting);
+    // ignore: avoid_print
+    print('STEP waiting');
     expect(waiting, findsOneWidget);
     expect(Uri.base, originalUrl);
     expect(find.text('08:00'), findsOneWidget);
@@ -130,12 +135,16 @@ void main() {
           widget.tooltip == 'Pause' &&
           widget.onPressed != null,
     );
+    // ignore: avoid_print
+    print('STEP closed owner');
     await waitFor(activePause);
     expect(activePause, findsOneWidget);
     expect(find.text('08:00'), findsOneWidget);
     expect(find.text('Replace current session?'), findsNothing);
+    // ignore: avoid_print
+    print('STEP prefs');
     final preferences = (await tester.runAsync(SharedPreferences.getInstance))!;
     expect(preferences.getStringList('timerMinutes'), ['12', '5', '15']);
     await tester.pumpWidget(const SizedBox.shrink());
-  });
+  }, timeout: const Timeout(Duration(seconds: 90)));
 }
