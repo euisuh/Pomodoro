@@ -6,12 +6,14 @@ class ApiService {
   static Future<List<QuoteModel>> getWorkHardQuote() async {
     List<QuoteModel> quoteInstances = [];
 
-    final String response =
-        await rootBundle.loadString('assets/workHardQuote.json');
+    final String response = await rootBundle.loadString(
+      'assets/workHardQuote.json',
+    );
     final List<dynamic> quotes = jsonDecode(response);
 
     for (var quote in quotes) {
-      quoteInstances.add(QuoteModel.fromJson(quote));
+      final parsed = QuoteModel.fromJson(quote);
+      if (parsed.quote.trim().isNotEmpty) quoteInstances.add(parsed);
     }
     quoteInstances.shuffle();
 

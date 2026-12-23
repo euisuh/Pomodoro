@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pomodoro/data/provider/apiService.dart';
+import 'package:pomodoro/data/provider/api_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

@@ -133,21 +133,15 @@ class OnBoardingScreen extends StatelessWidget {
             showSkipButton: true,
             done: Text(
               "Done",
-              style: TextStyle(
-                color: Theme.of(context).disabledColor,
-              ),
+              style: TextStyle(color: Theme.of(context).disabledColor),
             ),
             skip: Text(
               "Skip",
-              style: TextStyle(
-                color: Theme.of(context).disabledColor,
-              ),
+              style: TextStyle(color: Theme.of(context).disabledColor),
             ),
             next: Text(
               "Next",
-              style: TextStyle(
-                color: Theme.of(context).disabledColor,
-              ),
+              style: TextStyle(color: Theme.of(context).disabledColor),
             ),
             bodyPadding: const EdgeInsets.only(top: 120),
             controlsPosition: const Position(left: 0, right: 0, bottom: 160),

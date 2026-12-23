@@ -1,49 +1,62 @@
 # Pomodoro
 
-> Early project (2023): a small Flutter app I built while learning Flutter UI and routing. Kept for reference; not maintained.
+[![CI](https://github.com/euisuh/Pomodoro/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/euisuh/Pomodoro/actions/workflows/ci.yml)
 
-A small Flutter Pomodoro timer. I built it to practice Flutter UI, routing and
-asynchronous code. The visual design follows the
-[POMO UIKIT](https://www.behance.net/gallery/98918603/POMO-UIKIT) concept.
+A Flutter focus timer based on the [POMO UIKIT](https://www.behance.net/gallery/98918603/POMO-UIKIT) design.
 
-![cover](cover.jpg)
+![Pomodoro on a phone-sized viewport showing the idle timer and its settings dialog](docs/timer-screens.webp)
 
-## What it does
+## How it works
 
-- 25-minute countdown with a progress bar and start, pause and stop controls
-- Counts completed pomodoros in the session
-- Shows a random work-motivation quote (bundled in `assets/workHardQuote.json`)
-- Onboarding screens, opened from the drawer (`go_router`)
+- Start a 25-minute focus interval, then start the suggested 5-minute break. Every fourth focus interval earns a 15-minute break.
+- Pause to keep the time left. Stop resets the cycle. **Settings** in the drawer saves custom intervals of 1–99 minutes.
+- Press **Space** to start or pause, **Esc** to stop, or **?** for shortcuts.
+- In web settings, use **Copy link** to share durations. The tab that owns the timer reads the preset once and asks before replacing a session in progress. Waiting tabs discard incoming presets.
 
-## Not implemented
+<details>
+<summary>Platform notes</summary>
 
-The drawer lists Settings and Stats, but those entries do nothing yet. The
-interval is fixed at 25 minutes; there is no break timer or custom duration.
+- The timer restores the phase, countdown and cycle after reopening. Elapsed time drives the countdown while the process is alive. After process termination, restore uses a saved wall-clock deadline.
+- Android and iOS can schedule completion alerts if notifications are allowed. Pause and Stop cancel alerts. Android uses exact alarms when permitted and may deliver fallback alerts late. Reopen after a force-stop or reboot to re-arm the timer.
+- On the web, one tab owns controls and alerts through Web Locks. Other tabs follow saved state and can take over when the owner closes. The browser updates the tab title and can show a notification on HTTPS or localhost. Hidden-tab throttling may delay completion checks by about a minute. A suspended tab checks its clock when visible again, and a forward wall-clock change while hidden can advance the countdown.
+- The timer, quotes and bundled Montserrat font work offline after the app loads.
 
-## Run
+</details>
 
-Requires the Flutter SDK (tested with Flutter 3.44, Dart 3.12).
+## Install
+
+- Build Android or web locally using the commands below. Successful [CI runs](https://github.com/euisuh/Pomodoro/actions/workflows/ci.yml) include a debug APK artifact.
+- On iOS, build from source with Flutter and Xcode. A device install requires signing through Xcode.
+- Mobile builds with app ID `io.github.euisuh.pomodoro` install separately from older template-ID builds. Existing local timer settings stay with the earlier installation.
+
+## Run and verify
+
+Use Flutter 3.44.7. Android builds also require a JDK (17+) and the Android SDK.
 
 ```bash
-flutter pub get
+flutter pub get --enforce-lockfile
 flutter run
-```
-
-## Test
-
-```bash
+dart format --output=none --set-exit-if-changed .
 flutter analyze
 flutter test
+flutter test --platform chrome test/browser
+flutter build web --base-href /Pomodoro/ --no-web-resources-cdn
+flutter build apk --debug
+flutter build ios --no-codesign --debug
 ```
 
-`flutter analyze` reports two file-naming lints (`apiService.dart`,
-`ProgressFraction.dart`). The test checks that the bundled quotes load.
+## Deploy and release
 
-## Stack
+- In repository settings, select **Pages → Source → GitHub Actions** and set the repository homepage to the Pages URL. Successful CI runs on `master` deploy the web build. Forks with a different repository name must also update the web base path and social preview URL.
+- CI uploads debug APKs for testing. A release build produces an unsigned APK. Use the same dedicated signing key across public Android releases so users can install upgrades in place.
+- Protect `v*` tags with a repository ruleset that restricts creation, updates and deletion. Tag a commit on `master` with `vMAJOR.MINOR.PATCH` and dispatch **Release** from `master` with that tag. The first release uses `v1.0.0`.
+- Restrict the `release-signing` environment to `master` and configure required reviewers. Set the environment secrets `POMODORO_KEYSTORE_BASE64`, `POMODORO_STORE_PASSWORD`, `POMODORO_KEY_ALIAS` and `POMODORO_KEY_PASSWORD`. Set the environment variable `POMODORO_CERT_SHA256` to the expected signing certificate's 64 hexadecimal digits without separators. The workflow builds unsigned, signs and verifies in a separate job, then publishes the verified APK and the web zip. [Android APK signing guide](https://developer.android.com/tools/apksigner)
 
-Flutter, Dart, `go_router`, `google_fonts`, `animated_text_kit`,
-`introduction_screen`.
+## Reuse the timer controller
+
+The app uses [Pomodoro Core](packages/pomodoro_core), a local Flutter package
+with injectable clocks, sleep correction and session snapshots.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+[MIT](LICENSE)

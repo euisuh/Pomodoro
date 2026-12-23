@@ -1,0 +1,11 @@
+name: pomodoro_core
+description: A sleep-aware Flutter Pomodoro controller with restorable deadline snapshots.
+version: 0.1.0
+repository: https://github.com/euisuh/Pomodoro/tree/master/packages/pomodoro_core
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter

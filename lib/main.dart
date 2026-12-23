@@ -1,6 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:pomodoro/ui/page/home_screen.dart';
 import 'package:pomodoro/ui/page/onboarding_screen.dart';
 
@@ -14,7 +14,7 @@ final GoRouter _router = GoRouter(
     GoRoute(
       path: '/',
       builder: (BuildContext context, GoRouterState state) {
-        return const HomeScreen();
+        return HomeScreen(preset: kIsWeb ? Uri.base : null);
       },
       routes: <RouteBase>[
         GoRoute(
@@ -36,10 +36,9 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp.router(
       title: 'Pomodoro',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        textTheme: GoogleFonts.montserratTextTheme(
-          Theme.of(context).textTheme,
-        ),
+        fontFamily: 'Montserrat',
         primaryColor: const Color(0xFFE7626C),
         dividerColor: const Color(0xFFF4EDDB),
         scaffoldBackgroundColor: const Color(0xFFFFFFFE),
