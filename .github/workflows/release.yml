@@ -13,6 +13,9 @@ jobs:
   verify:
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
     outputs:
       commit: ${{ steps.tag.outputs.commit }}
       version_code: ${{ steps.tag.outputs.version_code }}
@@ -31,6 +34,8 @@ jobs:
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           commit=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
           git merge-base --is-ancestor "$commit" HEAD
+          ok=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs" --paginate --jq '[.check_runs[] | select(.name|IN("check","ios","android-completion"))] | length == 3 and all(.conclusion=="success")' | tr -d '\n')
+          [[ "$ok" == "true" ]] || { echo "CI is not green on $commit" >&2; exit 1; }
           code=$(bash .github/scripts/check-android-version.sh "$RELEASE_TAG")
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "version_code=$code" >> "$GITHUB_OUTPUT"

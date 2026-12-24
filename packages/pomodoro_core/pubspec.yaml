@@ -1,6 +1,11 @@
 name: pomodoro_core
 description: A sleep-aware Dart Pomodoro controller with restorable deadline snapshots.
 version: 0.1.0
+issue_tracker: https://github.com/euisuh/Pomodoro/issues
+topics:
+  - pomodoro
+  - timer
+  - testing
 repository: https://github.com/euisuh/Pomodoro/tree/master/packages/pomodoro_core
 
 environment:

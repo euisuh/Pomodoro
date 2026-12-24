@@ -27,6 +27,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   PomodoroController get _timer => _session.timer;
   Widget? _quoteAnimation;
   bool _savingSettings = false;
+  final _root = FocusNode(debugLabel: 'home-root');
 
   bool get _controlsEnabled => _session.canControl && !_savingSettings;
 
@@ -152,6 +153,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _session.dispose();
+    _root.dispose();
     super.dispose();
   }
 
@@ -366,24 +368,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ],
       ),
     );
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.space): () {
-          if (!_controlsEnabled) return;
-          isActive ? _timer.pause() : _session.start();
-        },
-        const SingleActivator(LogicalKeyboardKey.escape): () {
+    // Act only when the root node itself has primary focus, so Space/Esc never
+    // steal activation from a focused button, drawer tile or text field.
+    return Focus(
+      focusNode: _root,
+      autofocus: true,
+      onKeyEvent: (node, event) {
+        if (event is! KeyDownEvent || !_root.hasPrimaryFocus) {
+          return KeyEventResult.ignored;
+        }
+        final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.space) {
+          if (_controlsEnabled) isActive ? _timer.pause() : _session.start();
+        } else if (key == LogicalKeyboardKey.escape) {
           if (_controlsEnabled) _timer.stop();
-        },
-        const CharacterActivator('?'): () => showDialog<void>(
-              context: context,
-              builder: (context) => const AlertDialog(
-                title: Text('Keyboard shortcuts'),
-                content: Text('Space — Start or pause\nEsc — Stop'),
-              ),
+        } else if (event.character == '?') {
+          showDialog<void>(
+            context: context,
+            builder: (context) => const AlertDialog(
+              title: Text('Keyboard shortcuts'),
+              content: Text('Space — Start or pause\nEsc — Stop'),
             ),
+          );
+        } else {
+          return KeyEventResult.ignored;
+        }
+        return KeyEventResult.handled;
       },
-      child: Focus(autofocus: true, child: screen),
+      child: screen,
     );
   }
 }
