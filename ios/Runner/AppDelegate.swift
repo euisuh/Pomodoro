@@ -53,7 +53,9 @@ import UserNotifications
       case "cancel":
         scheduleVersion += 1
         center.removePendingNotificationRequests(withIdentifiers: ["pomodoro"])
-        center.removeDeliveredNotifications(withIdentifiers: ["pomodoro"])
+        if (call.arguments as? Bool) != true {
+          center.removeDeliveredNotifications(withIdentifiers: ["pomodoro"])
+        }
         result(nil)
       default:
         result(FlutterMethodNotImplemented)

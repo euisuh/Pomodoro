@@ -74,3 +74,6 @@ The benchmark simulates the clocks and can also be compiled with
 `dart compile js benchmark/reliability.dart -o /tmp/pomodoro-reliability.js`
 and run with `node /tmp/pomodoro-reliability.js`. Physical wake-up and
 notification timing depend on the host OS.
+
+`restore()` returns `false` and leaves state untouched when a snapshot is
+invalid for the current intervals; discard the stored copy in that case.

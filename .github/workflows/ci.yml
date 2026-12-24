@@ -30,6 +30,8 @@ jobs:
         working-directory: packages/pomodoro_core
       - run: dart run benchmark/reliability.dart
         working-directory: packages/pomodoro_core
+      - run: dart pub publish --dry-run
+        working-directory: packages/pomodoro_core
       - run: flutter test --platform chrome test/browser
       - run: flutter build apk --debug
       - run: ./gradlew testDebugUnitTest

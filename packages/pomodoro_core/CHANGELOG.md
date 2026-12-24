@@ -1,3 +1,7 @@
+# 0.2.0
+
+- **Breaking:** `restore` returns `bool`; `false` means the snapshot was rejected and state is unchanged.
+
 # 0.1.0
 
 - Run the sleep-aware timer engine with the Dart SDK.

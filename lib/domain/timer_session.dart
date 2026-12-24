@@ -190,10 +190,21 @@ class TimerSession {
         final completionId = snapshot['completionId'];
         _completionId = completionId is String ? completionId : null;
         _restoring = true;
+        var restored = false;
         try {
-          timer.restore(snapshot);
+          restored = timer.restore(snapshot);
         } finally {
           _restoring = false;
+        }
+        if (!restored) {
+          _completionId = null;
+          if (_ownsTimer) {
+            if (_isolated) {
+              _isolatedValues.remove(_sessionKey);
+            } else {
+              await preferences?.remove(_sessionKey);
+            }
+          }
         }
       }
       if (_ownsTimer && timer.isRunning) {
@@ -268,7 +279,7 @@ class TimerSession {
     if (completed) {
       final foreground = _lifecycle == AppLifecycleState.resumed;
       if (foreground && !kIsWeb) {
-        _alert(null, '', preserveDelivered: _android);
+        _alert(null, '', preserveDelivered: true);
       }
       _androidCompletionPending = _android && !foreground;
       _signal(
