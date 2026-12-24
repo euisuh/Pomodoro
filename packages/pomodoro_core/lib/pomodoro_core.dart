@@ -59,7 +59,9 @@ class PomodoroController {
         'minutes': List.of(_minutes),
       };
 
-  void restore(Map<String, dynamic> session) {
+  /// Restores a saved snapshot. Returns `false`, leaving state untouched, when
+  /// the snapshot is invalid for the current intervals.
+  bool restore(Map<String, dynamic> session) {
     final phase = PomodoroPhase.values.asNameMap()[session['phase']];
     final completed = session['completed'];
     final remaining = session['remainingUs'];
@@ -80,16 +82,16 @@ class PomodoroController {
             (endAt is! int ||
                 endAt < -8640000000000000 ||
                 endAt > 8640000000000000))) {
-      return;
+      return false;
     }
     final roundInCycle = completed % roundsPerCycle;
     if ((phase == PomodoroPhase.shortBreak && roundInCycle == 0) ||
         (phase == PomodoroPhase.longBreak &&
             (completed == 0 || roundInCycle != 0))) {
-      return;
+      return false;
     }
     final fullInterval = Duration(minutes: _minutes[phase.index]);
-    if (remaining > fullInterval.inMicroseconds) return;
+    if (remaining > fullInterval.inMicroseconds) return false;
 
     _cancel();
     _phase = phase;
@@ -103,6 +105,7 @@ class PomodoroController {
     } else {
       _notifyListeners();
     }
+    return true;
   }
 
   void configure(List<int> minutes) {

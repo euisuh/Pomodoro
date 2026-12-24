@@ -11,7 +11,7 @@ import UserNotifications
       name: "pomodoro/completion",
       binaryMessenger: engineBridge.applicationRegistrar.messenger())
     let center = UNUserNotificationCenter.current()
-    var scheduleVersion = 0
+    var schedule = CompletionSchedule()
     channel.setMethodCallHandler { call, result in
       switch call.method {
       case "clock":
@@ -27,15 +27,15 @@ import UserNotifications
           result(FlutterError(code: "invalid-alert", message: nil, details: nil))
           return
         }
-        scheduleVersion += 1
-        let version = scheduleVersion
+        let version = schedule.begin()
         let started = ProcessInfo.processInfo.systemUptime
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
           DispatchQueue.main.async {
-            guard granted, version == scheduleVersion else { return }
-            let remaining = delay.doubleValue / 1000
-              - (ProcessInfo.processInfo.systemUptime - started)
-            guard remaining > 0 else { return }
+            guard granted, schedule.isCurrent(version),
+                  let remaining = CompletionSchedule.remaining(
+                    delayMs: delay.doubleValue, started: started,
+                    now: ProcessInfo.processInfo.systemUptime)
+            else { return }
             let content = UNMutableNotificationContent()
             content.title = "Pomodoro interval complete"
             content.body = body
@@ -51,9 +51,11 @@ import UserNotifications
         AudioServicesPlayAlertSound(1005)
         result(true)
       case "cancel":
-        scheduleVersion += 1
+        schedule.invalidate()
         center.removePendingNotificationRequests(withIdentifiers: ["pomodoro"])
-        center.removeDeliveredNotifications(withIdentifiers: ["pomodoro"])
+        if CompletionSchedule.removesDelivered(call.arguments) {
+          center.removeDeliveredNotifications(withIdentifiers: ["pomodoro"])
+        }
         result(nil)
       default:
         result(FlutterMethodNotImplemented)

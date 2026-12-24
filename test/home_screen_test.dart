@@ -114,6 +114,55 @@ void main() {
     expect(find.text('50:00'), findsOneWidget);
   });
 
+  testWidgets('space activates a focused Stop button instead of the timer', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(home: HomeScreen(now: () => tester.binding.clock.now())),
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('24:59'), findsOneWidget);
+
+    // The icon sits inside the button's own Focus, so this focuses Stop.
+    Focus.of(tester.element(find.byIcon(Icons.stop_circle_outlined)))
+        .requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(find.text('25:00'), findsOneWidget);
+    expect(find.byTooltip('Start'), findsOneWidget);
+  });
+
+  testWidgets('space works again after the drawer closes', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(home: HomeScreen(now: () => tester.binding.clock.now())),
+    );
+    await tester.pumpAndSettle();
+    tester.state<ScaffoldState>(find.byType(Scaffold)).openDrawer();
+    await tester.pumpAndSettle();
+    tester.state<ScaffoldState>(find.byType(Scaffold)).closeDrawer();
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('24:59'), findsOneWidget);
+  });
+
+  testWidgets('status text is a live region for screen readers', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      MaterialApp(home: HomeScreen(now: () => tester.binding.clock.now())),
+    );
+    await tester.pumpAndSettle();
+    final node = tester.getSemantics(find.text('START'));
+    expect(node.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+    handle.dispose();
+  });
+
   for (final session in ['[]', '{']) {
     testWidgets('recovers from corrupt session $session', (tester) async {
       SharedPreferences.setMockInitialValues({'timerSession': session});

@@ -141,6 +141,29 @@ void main() {
     await session.flushed;
   });
 
+  test('rejected snapshot is removed from storage', () async {
+    SharedPreferences.setMockInitialValues({
+      'timerSession': jsonEncode({
+        ...jsonDecode(snapshot(initialTime)) as Map<String, dynamic>,
+        'remainingUs': 0,
+        'completionId': 'stale',
+      }),
+    });
+    final session = TimerSession(
+      now: () => initialTime,
+      lifecycle: AppLifecycleState.resumed,
+      onChanged: () {},
+      onSaveError: () => fail('Could not persist session'),
+      alert: (_, __) {},
+      signal: (_, {required restored}) {},
+    );
+    addTearDown(session.dispose);
+    await session.load();
+    expect(session.hasSession, isFalse);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('timerSession'), isFalse);
+  });
+
   test('retry restores an expired snapshot exactly once', () async {
     var now = initialTime;
     SharedPreferences.setMockInitialValues({

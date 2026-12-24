@@ -195,6 +195,13 @@ void main() {
     expect(controller.toJson(), snapshot);
   }, testOn: 'vm');
 
+  test('restore reports whether the snapshot was accepted', () {
+    controller.start();
+    final snapshot = controller.toJson();
+    expect(controller.restore({...snapshot, 'remainingUs': 0}), isFalse);
+    expect(controller.restore(snapshot), isTrue);
+  });
+
   test('invalid break snapshots leave the current session intact', () {
     controller.start();
     final original = controller.toJson();

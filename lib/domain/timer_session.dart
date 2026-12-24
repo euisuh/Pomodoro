@@ -8,6 +8,10 @@ import 'package:pomodoro/data/timer_tab.dart';
 import 'package:pomodoro/domain/pomodoro_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Which tab runs the timer. Web starts `pending` until the lock resolves;
+/// native is always `owner`. `isolated` = no Web Locks, in-memory storage.
+enum TabRole { pending, waiting, owner, isolated }
+
 class TimerSession {
   TimerSession({
     DateTime Function()? now,
@@ -58,15 +62,18 @@ class TimerSession {
   Future<void> _sessionWrite = Future.value();
   VoidCallback? _closeTab;
   bool _disposed = false;
-  bool _ownsTimer = !kIsWeb;
-  bool _isolated = false;
+  TabRole _role = kIsWeb ? TabRole.pending : TabRole.owner;
   bool _ready = false;
   bool _restoring = false;
   bool _androidCompletionPending = false;
   bool _completed = false;
   bool _presetConsumed = false;
+  bool _resuming = false;
   int _load = 0;
   Future<void> Function()? _retryStorage;
+
+  bool get _ownsTimer => _role == TabRole.owner || _role == TabRole.isolated;
+  bool get _isolated => _role == TabRole.isolated;
 
   bool get _android =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -94,13 +101,15 @@ class TimerSession {
         if (!_ownsTimer && _load != 0) read();
       },
       onAcquired: () {
-        _ownsTimer = true;
+        _role = TabRole.owner;
         read();
       },
-      onWaiting: read,
+      onWaiting: () {
+        if (_role == TabRole.pending) _role = TabRole.waiting;
+        read();
+      },
       onIsolated: () {
-        _isolated = true;
-        _ownsTimer = true;
+        _role = TabRole.isolated;
         read();
       },
       flush: () => _sessionWrite,
@@ -190,10 +199,21 @@ class TimerSession {
         final completionId = snapshot['completionId'];
         _completionId = completionId is String ? completionId : null;
         _restoring = true;
+        var restored = false;
         try {
-          timer.restore(snapshot);
+          restored = timer.restore(snapshot);
         } finally {
           _restoring = false;
+        }
+        if (!restored) {
+          _completionId = null;
+          if (_ownsTimer) {
+            if (_isolated) {
+              _isolatedValues.remove(_sessionKey);
+            } else {
+              await preferences?.remove(_sessionKey);
+            }
+          }
         }
       }
       if (_ownsTimer && timer.isRunning) {
@@ -268,7 +288,7 @@ class TimerSession {
     if (completed) {
       final foreground = _lifecycle == AppLifecycleState.resumed;
       if (foreground && !kIsWeb) {
-        _alert(null, '', preserveDelivered: _android);
+        _alert(null, '', preserveDelivered: true);
       }
       _androidCompletionPending = _android && !foreground;
       _signal(
@@ -312,8 +332,6 @@ class TimerSession {
       }
     });
   }
-
-  bool _resuming = false;
 
   void onLifecycle(AppLifecycleState state) {
     _lifecycle = state;
