@@ -172,6 +172,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ? (isActive ? 'FOCUS' : 'START')
             : phaseLabel;
     final screen = Scaffold(
+      // The drawer scope takes focus when it opens; hand it back so Space/Esc work.
+      onDrawerChanged: (open) {
+        if (!open) _root.requestFocus();
+      },
       drawer: Drawer(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         elevation: 2,
@@ -289,13 +293,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         child: (isActive && _timer.phase == PomodoroPhase.focus
                                 ? _quoteAnimation
                                 : null) ??
-                            Text(
-                              status,
-                              style: TextStyle(
-                                color: isActive
-                                    ? Theme.of(context).disabledColor
-                                    : Theme.of(context).primaryColor,
-                                fontWeight: FontWeight.w900,
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                status,
+                                style: TextStyle(
+                                  color: isActive
+                                      ? Theme.of(context).disabledColor
+                                      : Theme.of(context).primaryColor,
+                                  fontWeight: FontWeight.w900,
+                                ),
                               ),
                             ),
                       ),
