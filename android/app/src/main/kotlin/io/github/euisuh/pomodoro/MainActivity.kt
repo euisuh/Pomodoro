@@ -19,6 +19,8 @@ import android.os.SystemClock
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONException
+import org.json.JSONObject
 
 private const val CHANNEL = "pomodoro_completion"
 private const val ALERT_ID = 1
@@ -71,7 +73,7 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "cancel" -> {
-                        alarm.cancel(completionIntent())
+                        alarm.cancel(completionIntent(this))
                         state.edit().remove(ACTIVE_SESSION).apply()
                         if (call.arguments != true) {
                             getSystemService(NotificationManager::class.java).cancel(ALERT_ID)
@@ -93,21 +95,7 @@ class MainActivity : FlutterActivity() {
                         }
                         state.edit().putString(ACTIVE_SESSION, session).apply()
                         val delay = call.argument<Number>("delayMs")!!.toLong().coerceAtLeast(0)
-                        val trigger = SystemClock.elapsedRealtime() + delay
-                        val intent = completionIntent(call.argument<String>("body"), session)
-                        try {
-                            if (CompletionPolicy.useExactAlarm(
-                                    Build.VERSION.SDK_INT,
-                                    Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()
-                                )
-                            ) {
-                                alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, trigger, intent)
-                            } else {
-                                alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, trigger, intent)
-                            }
-                        } catch (_: SecurityException) {
-                            alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, trigger, intent)
-                        }
+                        armCompletion(this, delay, call.argument<String>("body"), session)
                         if (Build.VERSION.SDK_INT >= 33 && !requestedNotifications &&
                             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
                                 PackageManager.PERMISSION_GRANTED
@@ -121,16 +109,67 @@ class MainActivity : FlutterActivity() {
                 }
             }
     }
+}
 
-    private fun completionIntent(body: String? = null, session: String? = null): PendingIntent =
-        PendingIntent.getBroadcast(
-            this, ALERT_ID,
-            Intent(this, CompletionReceiver::class.java)
-                .putExtra("body", body)
-                .putExtra(SESSION_ID, session),
-            PendingIntent.FLAG_IMMUTABLE or
-                (if (session == null) 0 else PendingIntent.FLAG_UPDATE_CURRENT)
-        )
+private fun completionIntent(
+    context: Context, body: String? = null, session: String? = null
+): PendingIntent =
+    PendingIntent.getBroadcast(
+        context, ALERT_ID,
+        Intent(context, CompletionReceiver::class.java)
+            .putExtra("body", body)
+            .putExtra(SESSION_ID, session),
+        PendingIntent.FLAG_IMMUTABLE or
+            (if (session == null) 0 else PendingIntent.FLAG_UPDATE_CURRENT)
+    )
+
+private fun armCompletion(context: Context, delayMs: Long, body: String?, session: String) {
+    val alarm = context.getSystemService(AlarmManager::class.java)
+    val trigger = SystemClock.elapsedRealtime() + delayMs
+    val intent = completionIntent(context, body, session)
+    try {
+        if (CompletionPolicy.useExactAlarm(
+                Build.VERSION.SDK_INT,
+                Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()
+            )
+        ) {
+            alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, trigger, intent)
+        } else {
+            alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, trigger, intent)
+        }
+    } catch (_: SecurityException) {
+        alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, trigger, intent)
+    }
+}
+
+/** Re-arms the alarm Dart saved before a reboot; AlarmManager forgets alarms on reboot. */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        val saved = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            .getString("flutter.timerSession", null) ?: return
+        val json = try { JSONObject(saved) } catch (_: JSONException) { return }
+        val id = json.optString("completionId").ifEmpty { null }
+        val endAt = if (json.isNull("endAt")) null else json.optLong("endAt")
+        val body = if (json.optString("phase") == "focus") "Break" else "Focus"
+        val state = context.completionState()
+        when (val action = CompletionPolicy.onBoot(
+            id, endAt, System.currentTimeMillis(), state.getString(DELIVERED_SESSION, null)
+        )) {
+            is CompletionPolicy.Boot.Skip -> {}
+            is CompletionPolicy.Boot.PostNow -> {
+                state.edit().putString(ACTIVE_SESSION, id).commit()
+                CompletionReceiver().onReceive(
+                    context,
+                    Intent().putExtra("body", body).putExtra(SESSION_ID, id)
+                )
+            }
+            is CompletionPolicy.Boot.Arm -> {
+                state.edit().putString(ACTIVE_SESSION, id).commit()
+                armCompletion(context, action.delayMs, body, id!!)
+            }
+        }
+    }
 }
 
 class CompletionReceiver : BroadcastReceiver() {
